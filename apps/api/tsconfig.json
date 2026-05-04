@@ -1,0 +1,16 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "module":           "NodeNext",
+    "moduleResolution": "NodeNext",
+    "outDir":           "./dist",
+    "baseUrl":          ".",
+    "paths": {
+      "@/*":              ["src/*"],
+      "@oficina/shared":   ["../../packages/shared/src/index.ts"],
+      "@oficina/shared/*": ["../../packages/shared/src/*"]
+    }
+  },
+  "include":  ["src/**/*"],
+  "exclude":  ["node_modules", "dist"]
+}

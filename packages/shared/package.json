@@ -1,0 +1,25 @@
+{
+  "name": "@oficina/shared",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main":  "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".":          { "import": "./dist/index.js",          "types": "./dist/index.d.ts" },
+    "./schemas":  { "import": "./dist/schemas/index.js",  "types": "./dist/schemas/index.d.ts" },
+    "./types":    { "import": "./dist/types/index.js",    "types": "./dist/types/index.d.ts" },
+    "./permissions": { "import": "./dist/permissions.js", "types": "./dist/permissions.d.ts" }
+  },
+  "scripts": {
+    "build":     "tsc -p tsconfig.json",
+    "dev":       "tsc -p tsconfig.json --watch",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.5"
+  }
+}
