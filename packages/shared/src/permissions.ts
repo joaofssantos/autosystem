@@ -1,4 +1,4 @@
-import type { Role } from './types/roles.js';
+import type { Role } from './types/index.js';
 
 export const PERMISSIONS = {
   // Clientes
@@ -26,6 +26,15 @@ export const PERMISSIONS = {
   'patio:read': ['owner', 'manager', 'receptionist', 'mechanic'],
   'patio:write': ['owner', 'manager', 'receptionist'],
 
+  // Serviços
+  'servicos:read': ['owner', 'manager', 'receptionist', 'mechanic'],
+  'servicos:write': ['owner', 'manager'],
+  'servicos:delete': ['owner'],
+
+  // Checklist / DVI
+  'checklist:read': ['owner', 'manager', 'receptionist', 'mechanic'],
+  'checklist:write': ['owner', 'manager', 'receptionist', 'mechanic'],
+
   // Funcionários
   'funcionario:read': ['owner', 'manager'],
   'funcionario:write': ['owner', 'manager'],
@@ -42,6 +51,13 @@ export const PERMISSIONS = {
   // Diagnóstico IA
   'diagnostico:use': ['owner', 'manager', 'mechanic'],
 
+  // Pesquisa de Veículo
+  'pesquisa:read': ['owner', 'manager', 'receptionist', 'mechanic'],
+
+  // CRM
+  'crm:read': ['owner', 'manager', 'receptionist'],
+  'crm:write': ['owner', 'manager', 'receptionist'],
+
   // Configurações
   'config:read': ['owner', 'manager'],
   'config:write': ['owner'],
@@ -53,4 +69,3 @@ export type Permission = keyof typeof PERMISSIONS;
 export function hasPermission(role: Role, permission: Permission): boolean {
   return (PERMISSIONS[permission] as readonly string[]).includes(role);
 }
-

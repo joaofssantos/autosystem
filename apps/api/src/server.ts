@@ -1,7 +1,116 @@
-import { buildApp } from './app.js';
+import Fastify from 'fastify';
+import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
+import rateLimit from '@fastify/rate-limit';
+import { ZodError } from 'zod';
+
+import { BusinessRuleError, ConflictError, ForbiddenError, NotFoundError } from './lib/errors.js';
 import { env } from './lib/env.js';
+import { clientesRoutes } from './modules/clientes/clientes.routes.js';
+import { veiculosRoutes } from './modules/veiculos/veiculos.routes.js';
+import { funcionariosRoutes } from './modules/funcionarios/funcionarios.routes.js';
+import { fornecedoresRoutes } from './modules/fornecedores/fornecedores.routes.js';
+import { patioRoutes } from './modules/patio/patio.routes.js';
+import { estoqueRoutes } from './modules/estoque/estoque.routes.js';
+import { servicosRoutes } from './modules/servicos/servicos.routes.js';
+import { osRoutes } from './modules/os/os.routes.js';
+import { contratoRoutes } from './modules/contrato/contrato.routes.js';
+import { checklistRoutes, dviPublicRoutes } from './modules/checklist/checklist.routes.js';
+import { dashboardRoutes } from './modules/dashboard/dashboard.routes.js';
+import { relatoriosRoutes } from './modules/relatorios/relatorios.routes.js';
+import { pesquisaRoutes } from './modules/pesquisa/pesquisa.routes.js';
+import { diagnosticoRoutes } from './modules/diagnostico/diagnostico.routes.js';
+import { crmRoutes } from './modules/crm/crm.routes.js';
+import { portalRoutes } from './modules/portal/portal.routes.js';
+import { configuracoesRoutes } from './modules/configuracoes/configuracoes.routes.js';
+import { notificacoesRoutes } from './modules/notificacoes/notificacoes.routes.js';
+import { registerEstoqueAlertaJob } from './jobs/estoque-alerta.job.js';
+import { registerExportarRelatorioJob } from './jobs/exportar-relatorio.job.js';
+import { registerPesquisaVeiculoJob } from './jobs/pesquisa-veiculo.job.js';
+import { registerWhatsappJob } from './jobs/whatsapp.job.js';
+import { registerCrmLembretesJob } from './jobs/crm-lembretes.job.js';
 
-const app = await buildApp();
+export const app = Fastify({
+  logger: {
+    level: env.LOG_LEVEL,
+    transport:
+      env.NODE_ENV === 'development'
+        ? { target: 'pino-pretty', options: { colorize: true } }
+        : undefined,
+  },
+});
 
-await app.listen({ port: env.PORT, host: env.HOST });
+await app.register(helmet);
+await app.register(cors, {
+  origin: env.CORS_ORIGIN.split(',').map((s) => s.trim()),
+  credentials: true,
+});
+await app.register(rateLimit, { max: 300, timeWindow: '1 minute' });
 
+app.setErrorHandler((err, _req, reply) => {
+  if (err instanceof ZodError) {
+    return reply.status(400).send({
+      error: { code: 'VALIDATION_ERROR', message: 'Erro de validação', details: err.flatten() },
+    });
+  }
+
+  if (err instanceof NotFoundError) {
+    return reply.status(404).send({ error: { code: err.code, message: err.message } });
+  }
+
+  if (err instanceof BusinessRuleError) {
+    return reply.status(422).send({ error: { code: 'BUSINESS_RULE', message: err.message } });
+  }
+
+  if (err instanceof ForbiddenError) {
+    return reply.status(403).send({ error: { code: err.code, message: err.message } });
+  }
+
+  if (err instanceof ConflictError) {
+    return reply.status(409).send({ error: { code: err.code, message: err.message } });
+  }
+
+  return reply.status(500).send({ error: { code: 'INTERNAL_ERROR', message: 'Erro interno' } });
+});
+
+app.get('/health', async () => {
+  return { status: 'ok', timestamp: new Date().toISOString() };
+});
+
+// Conveniência local: evita confusão ao abrir `http://localhost:3333/` no browser.
+app.get('/', async () => {
+  return { status: 'ok', service: 'oficina-api', health: '/health', api: '/api/v1' };
+});
+
+// Módulos (routes/plugins), por diretório em `src/modules/*`:
+await app.register(clientesRoutes, { prefix: '/api/v1' });
+await app.register(veiculosRoutes, { prefix: '/api/v1' });
+await app.register(funcionariosRoutes, { prefix: '/api/v1' });
+await app.register(fornecedoresRoutes, { prefix: '/api/v1' });
+await app.register(patioRoutes, { prefix: '/api/v1' });
+await app.register(estoqueRoutes, { prefix: '/api/v1' });
+await app.register(servicosRoutes, { prefix: '/api/v1' });
+await app.register(osRoutes, { prefix: '/api/v1' });
+await app.register(contratoRoutes, { prefix: '/api/v1' });
+await app.register(checklistRoutes, { prefix: '/api/v1' });
+await app.register(dashboardRoutes, { prefix: '/api/v1' });
+await app.register(relatoriosRoutes, { prefix: '/api/v1' });
+await app.register(pesquisaRoutes, { prefix: '/api/v1' });
+await app.register(diagnosticoRoutes, { prefix: '/api/v1' });
+await app.register(crmRoutes, { prefix: '/api/v1' });
+await app.register(portalRoutes, { prefix: '/api/v1' });
+await app.register(configuracoesRoutes, { prefix: '/api/v1' });
+await app.register(notificacoesRoutes, { prefix: '/api/v1' });
+
+// Rota pública (sem auth/tenant middleware)
+await app.register(dviPublicRoutes);
+
+await registerEstoqueAlertaJob();
+await registerExportarRelatorioJob();
+await registerPesquisaVeiculoJob();
+await registerWhatsappJob();
+await registerCrmLembretesJob();
+
+if (process.env.NO_LISTEN !== '1') {
+  await app.listen({ port: env.PORT, host: env.HOST });
+}

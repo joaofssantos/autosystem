@@ -1,0 +1,403 @@
+import { Prisma, type PrismaClient } from '@prisma/client';
+import { buildMeta } from '@oficina/shared';
+import { BusinessRuleError, ConflictError, NotFoundError } from '../../lib/errors.js';
+import { NotificacaoService, buscarUsuariosPorRoles } from '../notificacoes/notificacoes.service.js';
+import type {
+  AtualizarPedidoBody,
+  AtualizarProdutoBody,
+  CriarPedidoBody,
+  CriarProdutoBody,
+  ListarMovimentacoesQuery,
+  ListarPedidosQuery,
+  ListarProdutosQuery,
+  RegistrarMovimentacaoBody,
+} from './estoque.schema.js';
+
+function toDecimal(value: number) {
+  return new Prisma.Decimal(value);
+}
+
+function isEntrada(tipo: RegistrarMovimentacaoBody['tipo']) {
+  return tipo === 'ENTRADA' || tipo === 'AJUSTE_POSITIVO';
+}
+
+export class EstoqueService {
+  constructor(private prisma: PrismaClient | Prisma.TransactionClient) {}
+
+  async listarProdutos(params: ListarProdutosQuery) {
+    const where = {
+      deletedAt: null,
+      ativo: true,
+      ...(params.categoria ? { categoria: params.categoria } : {}),
+      ...(params.search
+        ? {
+            OR: [
+              { nome: { contains: params.search, mode: 'insensitive' as const } },
+              { codigo: { contains: params.search, mode: 'insensitive' as const } },
+              { partNumber: { contains: params.search, mode: 'insensitive' as const } },
+            ],
+          }
+        : {}),
+    } satisfies Prisma.ProdutoWhereInput;
+
+    // Prisma não permite comparar Decimal com outro campo diretamente (estoque <= estoqueMinimo);
+    // para o filtro `alerta`, filtramos em memória sobre a página retornada.
+    const [total, data] = await Promise.all([
+      this.prisma.produto.count({ where }),
+      this.prisma.produto.findMany({
+        where,
+        orderBy: { nome: 'asc' },
+        skip: (params.page - 1) * params.pageSize,
+        take: params.pageSize,
+      }),
+    ]);
+
+    if (params.alerta) {
+      const filtered = data.filter((p) => p.estoque.lte(p.estoqueMinimo));
+      return { data: filtered, meta: buildMeta(total, params.page, params.pageSize) };
+    }
+
+    return { data, meta: buildMeta(total, params.page, params.pageSize) };
+  }
+
+  async buscarProduto(id: string) {
+    const produto = await this.prisma.produto.findFirst({ where: { id, deletedAt: null } });
+    if (!produto) throw new NotFoundError('Produto não encontrado');
+
+    const movimentacoes = await this.prisma.movimentacaoEstoque.findMany({
+      where: { produtoId: id },
+      orderBy: { createdAt: 'desc' },
+      take: 10,
+    });
+
+    return { data: { produto, movimentacoes } };
+  }
+
+  async criarProduto(data: CriarProdutoBody, userId: string) {
+    if (data.codigo) {
+      const existing = await this.prisma.produto.findFirst({ where: { codigo: data.codigo, deletedAt: null } });
+      if (existing) throw new ConflictError('Já existe um produto com este código');
+    }
+
+    const created = await this.prisma.produto.create({
+      data: {
+        ...data,
+        precoCompra: toDecimal(data.precoCompra),
+        precoVenda: toDecimal(data.precoVenda),
+        estoqueMinimo: toDecimal(data.estoqueMinimo),
+        estoque: toDecimal(0),
+        createdBy: userId,
+        ativo: true,
+      },
+    });
+    return { data: created, message: 'Produto criado com sucesso' };
+  }
+
+  async atualizarProduto(id: string, data: AtualizarProdutoBody, userId: string) {
+    const produto = await this.prisma.produto.findFirst({ where: { id, deletedAt: null } });
+    if (!produto) throw new NotFoundError('Produto não encontrado');
+
+    if (data.codigo && data.codigo !== produto.codigo) {
+      const existing = await this.prisma.produto.findFirst({ where: { codigo: data.codigo, deletedAt: null } });
+      if (existing) throw new ConflictError('Já existe um produto com este código');
+    }
+
+    const updated = await this.prisma.produto.update({
+      where: { id },
+      data: {
+        ...data,
+        ...(typeof data.precoCompra === 'number' ? { precoCompra: toDecimal(data.precoCompra) } : {}),
+        ...(typeof data.precoVenda === 'number' ? { precoVenda: toDecimal(data.precoVenda) } : {}),
+        ...(typeof data.estoqueMinimo === 'number' ? { estoqueMinimo: toDecimal(data.estoqueMinimo) } : {}),
+        updatedBy: userId,
+      },
+    });
+    return { data: updated, message: 'Produto atualizado com sucesso' };
+  }
+
+  async inativarProduto(id: string, userId: string) {
+    const produto = await this.prisma.produto.findFirst({ where: { id, deletedAt: null } });
+    if (!produto) throw new NotFoundError('Produto não encontrado');
+
+    const movimentacoes = await this.prisma.movimentacaoEstoque.count({ where: { produtoId: id } });
+    if (movimentacoes > 0) {
+      // Mantém histórico: marca inativo (sem deletar)
+      const updated = await this.prisma.produto.update({
+        where: { id },
+        data: { ativo: false, updatedBy: userId },
+      });
+      return { data: updated, message: 'Produto inativado (histórico preservado)' };
+    }
+
+    // Sem movimentações, permite soft delete
+    const deleted = await this.prisma.produto.update({
+      where: { id },
+      data: { ativo: false, deletedAt: new Date(), updatedBy: userId },
+    });
+    return { data: deleted, message: 'Produto removido' };
+  }
+
+  async listarAlertas() {
+    const data = await this.prisma.produto.findMany({
+      where: { deletedAt: null, ativo: true },
+      orderBy: { nome: 'asc' },
+    });
+
+    return { data: data.filter((p) => p.estoque.lte(p.estoqueMinimo)) };
+  }
+
+  async registrarMovimentacao(data: RegistrarMovimentacaoBody, userId: string) {
+    const produto = await this.prisma.produto.findFirst({
+      where: { id: data.produtoId, deletedAt: null },
+    });
+    if (!produto) throw new NotFoundError('Produto não encontrado');
+
+    const qtd = toDecimal(data.quantidade);
+    const isSaida = !isEntrada(data.tipo);
+
+    if (isSaida && produto.estoque.lt(qtd)) {
+      throw new BusinessRuleError(`Estoque insuficiente. Disponível: ${produto.estoque.toString()} ${produto.unidade}`);
+    }
+
+    const delta = isEntrada(data.tipo) ? qtd : qtd.neg();
+
+    const client = this.prisma;
+
+    const runInTx = async (tx: PrismaClient | Prisma.TransactionClient) => {
+      const mov = await tx.movimentacaoEstoque.create({
+        data: {
+          produtoId: data.produtoId,
+          tipo: data.tipo,
+          quantidade: qtd,
+          custo: typeof data.custo === 'number' ? toDecimal(data.custo) : undefined,
+          motivo: data.motivo,
+          osId: data.osId,
+          pedidoId: data.pedidoId,
+          userId,
+        },
+      });
+      await tx.produto.update({
+        where: { id: data.produtoId },
+        data: { estoque: { increment: delta } },
+      });
+
+      if (isSaida) {
+        const updatedProduto = await tx.produto.findFirst({
+          where: { id: data.produtoId, deletedAt: null },
+          select: { id: true, nome: true, unidade: true, estoque: true, estoqueMinimo: true },
+        });
+        if (updatedProduto && updatedProduto.estoque.lte(updatedProduto.estoqueMinimo)) {
+          const destinatarios = await buscarUsuariosPorRoles(tx, ['OWNER', 'MANAGER']);
+          const notif = new NotificacaoService(tx);
+          await Promise.all(
+            destinatarios.map((usuarioId) =>
+              notif.criar({
+                usuarioId,
+                tipo: 'ESTOQUE_CRITICO',
+                titulo: 'Estoque crítico',
+                mensagem: `${updatedProduto.nome} — ${updatedProduto.estoque.toString()} ${updatedProduto.unidade} restantes`,
+                link: `/estoque/produtos/${updatedProduto.id}`,
+              }),
+            ),
+          );
+        }
+      }
+
+      return mov;
+    };
+
+    const mov =
+      typeof (client as PrismaClient).$transaction === 'function'
+        ? await (client as PrismaClient).$transaction(async (tx) => runInTx(tx))
+        : await runInTx(client);
+
+    return { data: mov, message: 'Movimentação registrada com sucesso' };
+  }
+
+  async listarMovimentacoes(params: ListarMovimentacoesQuery) {
+    const from = params.from ? new Date(params.from) : undefined;
+    const to = params.to ? new Date(params.to) : undefined;
+
+    const where = {
+      ...(params.produtoId ? { produtoId: params.produtoId } : {}),
+      ...(params.tipo ? { tipo: params.tipo } : {}),
+      ...(from || to
+        ? {
+            createdAt: {
+              ...(from ? { gte: from } : {}),
+              ...(to ? { lt: to } : {}),
+            },
+          }
+        : {}),
+    } satisfies Prisma.MovimentacaoEstoqueWhereInput;
+
+    const [total, data] = await Promise.all([
+      this.prisma.movimentacaoEstoque.count({ where }),
+      this.prisma.movimentacaoEstoque.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: (params.page - 1) * params.pageSize,
+        take: params.pageSize,
+        include: { produto: { select: { id: true, nome: true, unidade: true } } },
+      }),
+    ]);
+
+    return { data, meta: buildMeta(total, params.page, params.pageSize) };
+  }
+
+  async listarPedidos(params: ListarPedidosQuery) {
+    const where = {
+      deletedAt: null,
+      ...(params.status ? { status: params.status } : {}),
+      ...(params.fornecedorId ? { fornecedorId: params.fornecedorId } : {}),
+    } satisfies Prisma.PedidoCompraWhereInput;
+
+    const [total, data] = await Promise.all([
+      this.prisma.pedidoCompra.count({ where }),
+      this.prisma.pedidoCompra.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: (params.page - 1) * params.pageSize,
+        take: params.pageSize,
+        include: { fornecedor: { select: { id: true, nome: true } } },
+      }),
+    ]);
+
+    return { data, meta: buildMeta(total, params.page, params.pageSize) };
+  }
+
+  async criarPedido(data: CriarPedidoBody, userId: string) {
+    const pedido = await this.prisma.pedidoCompra.create({
+      data: {
+        fornecedorId: data.fornecedorId,
+        status: 'RASCUNHO',
+        observacoes: data.observacoes,
+        total: toDecimal(
+          data.itens.reduce((sum, i) => sum + i.quantidade * i.precoUnitario, 0),
+        ),
+        createdBy: userId,
+        itens: {
+          create: data.itens.map((i) => ({
+            produtoId: i.produtoId,
+            quantidade: toDecimal(i.quantidade),
+            precoUnitario: toDecimal(i.precoUnitario),
+          })),
+        },
+      },
+      include: { itens: true },
+    });
+    return { data: pedido, message: 'Pedido criado com sucesso' };
+  }
+
+  async atualizarPedido(id: string, data: AtualizarPedidoBody) {
+    const pedido = await this.prisma.pedidoCompra.findFirst({
+      where: { id, deletedAt: null },
+      include: { itens: true },
+    });
+    if (!pedido) throw new NotFoundError('Pedido não encontrado');
+    if (pedido.status !== 'RASCUNHO') {
+      throw new BusinessRuleError('Apenas pedidos com status RASCUNHO podem ser atualizados');
+    }
+
+    const itens = data.itens ?? [];
+    const total = itens.length ? itens.reduce((sum, i) => sum + i.quantidade * i.precoUnitario, 0) : null;
+
+    const client = this.prisma;
+
+    const run = async (tx: PrismaClient | Prisma.TransactionClient) => {
+      // Estratégia simples: apaga itens e recria quando enviados
+      if (data.itens) {
+        await tx.pedidoCompraItem.deleteMany({ where: { pedidoId: id } });
+        await tx.pedidoCompraItem.createMany({
+          data: data.itens.map((i) => ({
+            pedidoId: id,
+            produtoId: i.produtoId,
+            quantidade: toDecimal(i.quantidade),
+            precoUnitario: toDecimal(i.precoUnitario),
+          })),
+        });
+      }
+
+      return tx.pedidoCompra.update({
+        where: { id },
+        data: {
+          observacoes: data.observacoes ?? pedido.observacoes ?? null,
+          ...(total !== null ? { total: toDecimal(total) } : {}),
+        },
+        include: { itens: true },
+      });
+    };
+
+    const updated =
+      typeof (client as PrismaClient).$transaction === 'function'
+        ? await (client as PrismaClient).$transaction(async (tx) => run(tx))
+        : await run(client);
+
+    return { data: updated, message: 'Pedido atualizado com sucesso' };
+  }
+
+  async enviarPedido(id: string, userId: string) {
+    const pedido = await this.prisma.pedidoCompra.findFirst({ where: { id, deletedAt: null } });
+    if (!pedido) throw new NotFoundError('Pedido não encontrado');
+    if (pedido.status !== 'RASCUNHO') {
+      throw new BusinessRuleError('Apenas pedidos com status RASCUNHO podem ser enviados');
+    }
+
+    const updated = await this.prisma.pedidoCompra.update({
+      where: { id },
+      data: { status: 'ENVIADO', updatedBy: userId },
+    });
+    return { data: updated, message: 'Pedido enviado' };
+  }
+
+  async receberPedido(id: string, userId: string) {
+    const pedido = await this.prisma.pedidoCompra.findFirst({
+      where: { id, deletedAt: null },
+      include: { itens: true },
+    });
+    if (!pedido) throw new NotFoundError('Pedido não encontrado');
+    if (pedido.status !== 'ENVIADO') {
+      throw new BusinessRuleError('Apenas pedidos com status ENVIADO podem ser recebidos');
+    }
+
+    for (const item of pedido.itens) {
+      await this.registrarMovimentacao(
+        {
+          produtoId: item.produtoId,
+          tipo: 'ENTRADA',
+          quantidade: item.quantidade.toNumber(),
+          custo: item.precoUnitario.toNumber(),
+          motivo: `Recebimento pedido #${pedido.id}`,
+          pedidoId: pedido.id,
+        },
+        userId,
+      );
+    }
+
+    const updated = await this.prisma.pedidoCompra.update({
+      where: { id },
+      data: { status: 'RECEBIDO', updatedBy: userId },
+    });
+    return { data: updated, message: 'Pedido recebido' };
+  }
+
+  async cancelarPedido(id: string, userId: string) {
+    const pedido = await this.prisma.pedidoCompra.findFirst({ where: { id, deletedAt: null } });
+    if (!pedido) throw new NotFoundError('Pedido não encontrado');
+
+    const updated = await this.prisma.pedidoCompra.update({
+      where: { id },
+      data: { status: 'CANCELADO', updatedBy: userId },
+    });
+    return { data: updated, message: 'Pedido cancelado' };
+  }
+
+  async buscarPedido(id: string) {
+    const pedido = await this.prisma.pedidoCompra.findFirst({
+      where: { id, deletedAt: null },
+      include: { itens: true, fornecedor: true },
+    });
+    if (!pedido) throw new NotFoundError('Pedido não encontrado');
+    return { data: pedido };
+  }
+}

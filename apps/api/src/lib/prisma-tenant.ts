@@ -13,7 +13,9 @@ export function getPrismaClient(schema: string): PrismaClient {
   const proxied = client.$extends({
     query: {
       async $allOperations({ args, query }: { args: unknown; query: (args: unknown) => unknown }) {
-        await client.$executeRawUnsafe(`SET search_path TO "${schema}"`);
+        // Prefer o schema do tenant, mas mantém `public` como fallback (útil em ambientes locais
+        // onde as migrations/seed ainda podem ter sido aplicadas apenas em `public`).
+        await client.$executeRawUnsafe(`SET search_path TO "${schema}", public`);
         return query(args);
       },
     },

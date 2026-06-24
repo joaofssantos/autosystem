@@ -1,0 +1,364 @@
+import { zodResolver } from '@hookform/resolvers/zod';
+import { Add, Edit } from '@mui/icons-material';
+import {
+  Alert,
+  Box,
+  Button,
+  Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControlLabel,
+  Stack,
+  Switch,
+  TextField,
+  Typography,
+} from '@mui/material';
+import { DataGrid, type GridColDef } from '@mui/x-data-grid';
+import { useMemo, useState } from 'react';
+import { Controller, useForm } from 'react-hook-form';
+import { z } from 'zod';
+
+import { ProdutoSchema, type ProdutoInput } from '@oficina/shared';
+import { useAtualizarProduto, useCriarProduto, useProdutos } from '../../../hooks/useEstoque.js';
+import type { ProdutoRow } from '../../../services/estoque.service.js';
+import { EstoqueAlertaBadge } from './EstoqueAlertaBadge.js';
+import { EstoqueAtualChip } from './EstoqueAtualChip.js';
+
+function getErrorMessage(err: unknown, fallback: string) {
+  const anyErr = err as {
+    message?: unknown;
+    response?: { data?: { error?: { message?: unknown } } };
+  };
+  const apiMessage = anyErr?.response?.data?.error?.message;
+  if (typeof apiMessage === 'string' && apiMessage.trim()) return apiMessage;
+  if (typeof anyErr?.message === 'string' && anyErr.message.trim()) return anyErr.message;
+  return fallback;
+}
+
+function EmptyOverlay() {
+  return (
+    <Box sx={{ p: 3 }}>
+      <Alert severity="info">Nenhum produto encontrado.</Alert>
+    </Box>
+  );
+}
+
+const ProdutoFormSchema = ProdutoSchema.extend({
+  precoCompra: z.coerce.number().min(0),
+  precoVenda: z.coerce.number().min(0),
+  estoqueMinimo: z.coerce.number().min(0),
+});
+
+type ProdutoForm = z.input<typeof ProdutoFormSchema>;
+
+export function ProdutoDataGrid() {
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(20);
+  const [search, setSearch] = useState('');
+  const [categoria, setCategoria] = useState<ProdutoInput['categoria'] | ''>('');
+  const [apenasAlertas, setApenasAlertas] = useState(false);
+
+  const [createOpen, setCreateOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+
+  const produtosQuery = useProdutos({
+    page: page + 1,
+    pageSize,
+    search: search ? search : undefined,
+    categoria: categoria ? categoria : undefined,
+    alerta: apenasAlertas ? true : undefined,
+  });
+
+  const criar = useCriarProduto();
+  const atualizar = useAtualizarProduto();
+
+  const rows: ProdutoRow[] = produtosQuery.data?.data ?? [];
+  const rowCount = produtosQuery.data?.meta.total ?? 0;
+
+  const createForm = useForm<ProdutoForm>({
+    resolver: zodResolver(ProdutoFormSchema),
+    defaultValues: {
+      codigo: undefined,
+      partNumber: undefined,
+      nome: '',
+      descricao: undefined,
+      categoria: 'PECA',
+      unidade: 'UN',
+      precoCompra: 0,
+      precoVenda: 0,
+      estoqueMinimo: 0,
+      localizacao: undefined,
+    },
+  });
+
+  const editForm = useForm<ProdutoForm>({
+    resolver: zodResolver(ProdutoFormSchema),
+    defaultValues: {
+      codigo: undefined,
+      partNumber: undefined,
+      nome: '',
+      descricao: undefined,
+      categoria: 'PECA',
+      unidade: 'UN',
+      precoCompra: 0,
+      precoVenda: 0,
+      estoqueMinimo: 0,
+      localizacao: undefined,
+    },
+  });
+
+  const cols = useMemo<GridColDef<ProdutoRow>[]>(
+    () => [
+      { field: 'codigo', headerName: 'Código', width: 120, valueGetter: (_value, row) => row.codigo ?? '' },
+      { field: 'nome', headerName: 'Nome', flex: 1, minWidth: 220 },
+      { field: 'categoria', headerName: 'Categoria', width: 150 },
+      {
+        field: 'estoque',
+        headerName: 'Estoque',
+        width: 160,
+        renderCell: (p) => (
+          <Stack direction="row" spacing={1} alignItems="center">
+            <EstoqueAtualChip estoque={p.row.estoque} estoqueMinimo={p.row.estoqueMinimo} unidade={p.row.unidade} />
+            <EstoqueAlertaBadge estoque={p.row.estoque} estoqueMinimo={p.row.estoqueMinimo} />
+          </Stack>
+        ),
+        sortable: false,
+      },
+      {
+        field: 'estoqueMinimo',
+        headerName: 'Mínimo',
+        width: 110,
+        renderCell: (p) => <Chip size="small" label={String(p.value ?? 0)} variant="outlined" />,
+      },
+      {
+        field: 'precoVenda',
+        headerName: 'Preço venda',
+        width: 130,
+        valueGetter: (_value, row) => row.precoVenda,
+        renderCell: (p) => `R$ ${String(p.value ?? 0)}`,
+      },
+      {
+        field: 'actions',
+        headerName: 'Ações',
+        width: 130,
+        sortable: false,
+        filterable: false,
+        renderCell: (p) => (
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<Edit fontSize="small" />}
+            onClick={() => {
+              setEditingId(String(p.row.id));
+              setEditOpen(true);
+              editForm.reset({
+                codigo: p.row.codigo ?? undefined,
+                partNumber: p.row.partNumber ?? undefined,
+                nome: p.row.nome,
+                descricao: p.row.descricao ?? undefined,
+                categoria: p.row.categoria,
+                unidade: p.row.unidade,
+                precoCompra: Number(p.row.precoCompra ?? 0),
+                precoVenda: Number(p.row.precoVenda ?? 0),
+                estoqueMinimo: Number(p.row.estoqueMinimo ?? 0),
+                localizacao: p.row.localizacao ?? undefined,
+              });
+            }}
+          >
+            Editar
+          </Button>
+        ),
+      },
+    ],
+    [editForm],
+  );
+
+  const submitCreate = createForm.handleSubmit(async (values) => {
+    try {
+      await criar.mutateAsync(values as ProdutoInput);
+      createForm.reset();
+      setCreateOpen(false);
+    } catch {
+      // erro já refletido via `criar.isError`/`criar.error`
+    }
+  });
+
+  const submitEdit = editForm.handleSubmit(async (values) => {
+    if (!editingId) return;
+    try {
+      await atualizar.mutateAsync({ id: editingId, data: values as Partial<ProdutoInput> });
+      setEditOpen(false);
+      setEditingId(null);
+    } catch {
+      // erro já refletido via `atualizar.isError`/`atualizar.error`
+    }
+  });
+
+  const listarErro = produtosQuery.isError ? getErrorMessage(produtosQuery.error, 'Erro ao carregar produtos.') : null;
+  const criarErro = criar.isError ? getErrorMessage(criar.error, 'Erro ao criar produto.') : null;
+  const atualizarErro = atualizar.isError ? getErrorMessage(atualizar.error, 'Erro ao atualizar produto.') : null;
+
+  return (
+    <Box>
+      <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'center' }} sx={{ mb: 1 }}>
+        <Typography variant="h6" fontWeight={800} sx={{ flex: 1 }}>
+          Produtos
+        </Typography>
+        <TextField
+          size="small"
+          label="Buscar"
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setPage(0);
+          }}
+        />
+        <TextField
+          size="small"
+          label="Categoria"
+          select
+          SelectProps={{ native: true }}
+          value={categoria}
+          onChange={(e) => {
+            setCategoria(e.target.value as ProdutoInput['categoria'] | '');
+            setPage(0);
+          }}
+          sx={{ minWidth: 160 }}
+        >
+          <option value="">Todas</option>
+          {ProdutoSchema.shape.categoria.options.map((opt) => (
+            <option key={opt} value={opt}>
+              {opt}
+            </option>
+          ))}
+        </TextField>
+        <FormControlLabel
+          control={<Switch checked={apenasAlertas} onChange={(_, v) => setApenasAlertas(v)} />}
+          label="Apenas alertas"
+        />
+        <Button startIcon={<Add />} variant="contained" onClick={() => setCreateOpen(true)}>
+          Novo
+        </Button>
+      </Stack>
+
+      {listarErro ? <Alert severity="error">{listarErro}</Alert> : null}
+
+      <Box sx={{ height: 560, width: '100%' }}>
+        <DataGrid
+          rows={rows}
+          columns={cols}
+          loading={produtosQuery.isLoading}
+          rowCount={rowCount}
+          paginationMode="server"
+          paginationModel={{ page, pageSize }}
+          onPaginationModelChange={(m) => {
+            setPage(m.page);
+            setPageSize(m.pageSize);
+          }}
+          disableRowSelectionOnClick
+          slots={{ noRowsOverlay: EmptyOverlay }}
+        />
+      </Box>
+
+      <Dialog open={createOpen} onClose={() => setCreateOpen(false)} fullWidth maxWidth="sm">
+        <DialogTitle>Novo produto</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            {criarErro ? <Alert severity="error">{criarErro}</Alert> : null}
+            <Controller
+              control={createForm.control}
+              name="codigo"
+              render={({ field }) => <TextField {...field} label="Código" />}
+            />
+            <Controller
+              control={createForm.control}
+              name="nome"
+              render={({ field, fieldState }) => (
+                <TextField {...field} label="Nome" error={!!fieldState.error} helperText={fieldState.error?.message} />
+              )}
+            />
+            <Controller
+              control={createForm.control}
+              name="categoria"
+              render={({ field, fieldState }) => (
+                <TextField
+                  {...field}
+                  select
+                  SelectProps={{ native: true }}
+                  label="Categoria"
+                  error={!!fieldState.error}
+                  helperText={fieldState.error?.message}
+                >
+                  {ProdutoSchema.shape.categoria.options.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </TextField>
+              )}
+            />
+            <Controller control={createForm.control} name="unidade" render={({ field }) => <TextField {...field} label="Unidade" />} />
+            <Controller control={createForm.control} name="precoCompra" render={({ field }) => <TextField {...field} type="number" label="Preço compra" />} />
+            <Controller control={createForm.control} name="precoVenda" render={({ field }) => <TextField {...field} type="number" label="Preço venda" />} />
+            <Controller control={createForm.control} name="estoqueMinimo" render={({ field }) => <TextField {...field} type="number" label="Estoque mínimo" />} />
+            <Controller control={createForm.control} name="localizacao" render={({ field }) => <TextField {...field} label="Localização" />} />
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setCreateOpen(false)} disabled={criar.isPending}>
+            Cancelar
+          </Button>
+          <Button onClick={submitCreate} variant="contained" disabled={criar.isPending}>
+            Criar
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={editOpen} onClose={() => setEditOpen(false)} fullWidth maxWidth="sm">
+        <DialogTitle>Editar produto</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            {atualizarErro ? <Alert severity="error">{atualizarErro}</Alert> : null}
+            <Controller control={editForm.control} name="codigo" render={({ field }) => <TextField {...field} label="Código" />} />
+            <Controller
+              control={editForm.control}
+              name="nome"
+              render={({ field, fieldState }) => (
+                <TextField {...field} label="Nome" error={!!fieldState.error} helperText={fieldState.error?.message} />
+              )}
+            />
+            <Controller
+              control={editForm.control}
+              name="categoria"
+              render={({ field }) => (
+                <TextField {...field} select SelectProps={{ native: true }} label="Categoria">
+                  {ProdutoSchema.shape.categoria.options.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </TextField>
+              )}
+            />
+            <Controller control={editForm.control} name="unidade" render={({ field }) => <TextField {...field} label="Unidade" />} />
+            <Controller control={editForm.control} name="precoCompra" render={({ field }) => <TextField {...field} type="number" label="Preço compra" />} />
+            <Controller control={editForm.control} name="precoVenda" render={({ field }) => <TextField {...field} type="number" label="Preço venda" />} />
+            <Controller control={editForm.control} name="estoqueMinimo" render={({ field }) => <TextField {...field} type="number" label="Estoque mínimo" />} />
+            <Controller control={editForm.control} name="localizacao" render={({ field }) => <TextField {...field} label="Localização" />} />
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setEditOpen(false)} disabled={atualizar.isPending}>
+            Cancelar
+          </Button>
+          <Button onClick={submitEdit} variant="contained" disabled={atualizar.isPending}>
+            Salvar
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </Box>
+  );
+}

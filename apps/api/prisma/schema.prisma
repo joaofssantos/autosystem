@@ -1,3 +1,6 @@
+// schema.prisma — Tenant Schema
+// Base replicada para cada tenant (schema por tenant).
+
 generator client {
   provider = "prisma-client-js"
 }
@@ -5,10 +8,675 @@ generator client {
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
+  shadowDatabaseUrl = env("SHADOW_DATABASE_URL")
 }
 
-// Base mínimo para o schema do TENANT.
-// Módulos (clientes, veículos, OS, etc.) serão adicionados depois.
+// ============================================
+// CADASTROS BASE
+// ============================================
+
+model Cliente {
+  id          String       @id @default(uuid())
+  tipo        TipoCliente  @default(PF)
+  nome        String
+  documento   String?
+  email       String?
+  telefone    String?
+  whatsapp    String?
+  dataNascimento DateTime? @map("data_nascimento")
+  endereco    Json?
+  observacoes String?
+  ativo       Boolean      @default(true)
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+  createdBy   String?      @map("created_by")
+  updatedBy   String?      @map("updated_by")
+  deletedAt   DateTime?    @map("deleted_at")
+
+  veiculos     Veiculo[]
+  ordensServico OrdemServico[]
+  interacoesCrm InteracaoCrm[]
+
+  @@map("clientes")
+}
+
+enum TipoCliente {
+  PF
+  PJ
+}
+
+model Veiculo {
+  id          String    @id @default(uuid())
+  clienteId   String    @map("cliente_id")
+  placa       String    @unique
+  chassi      String?
+  renavam     String?
+  marca       String
+  modelo      String
+  ano         Int
+  cor         String?
+  km          Int       @default(0)
+  combustivel String?
+  dadosTecnicos Json?   @map("dados_tecnicos")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  createdBy   String?   @map("created_by")
+  updatedBy   String?   @map("updated_by")
+  deletedAt   DateTime? @map("deleted_at")
+
+  cliente       Cliente        @relation(fields: [clienteId], references: [id])
+  ordensServico OrdemServico[]
+
+  @@map("veiculos")
+}
+
+model Funcionario {
+  id                 String       @id @default(uuid())
+  nome               String
+  documento          String?
+  email              String?
+  telefone           String?
+  especialidades     String[]
+  tipoComissao       TipoComissao  @default(PERCENTUAL) @map("tipo_comissao")
+  percentualComissao Decimal?      @map("percentual_comissao")
+  valorComissao      Decimal?      @map("valor_comissao")
+  valorHora          Decimal?      @map("valor_hora")
+  ativo              Boolean       @default(true)
+  createdAt          DateTime      @default(now()) @map("created_at")
+  updatedAt          DateTime      @updatedAt @map("updated_at")
+  createdBy          String?       @map("created_by")
+  updatedBy          String?       @map("updated_by")
+  deletedAt          DateTime?     @map("deleted_at")
+
+  usuario    Usuario?
+  alocacoes  Alocacao[]
+  osItems    OsItem[]
+  comissoes  Comissao[]
+
+  @@map("funcionarios")
+}
+
+enum TipoComissao {
+  PERCENTUAL
+  VALOR_FIXO
+}
+
+model Fornecedor {
+  id        String    @id @default(uuid())
+  nome      String
+  documento String?
+  email     String?
+  telefone  String?
+  contato   String?
+  ativo     Boolean   @default(true)
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  createdBy String?   @map("created_by")
+  updatedBy String?   @map("updated_by")
+  deletedAt DateTime? @map("deleted_at")
+
+  produtos ProdutoFornecedor[]
+  pedidos  PedidoCompra[]
+
+  @@map("fornecedores")
+}
+
+// ============================================
+// PÁTIO
+// ============================================
+
+model Vaga {
+  id          String     @id @default(uuid())
+  codigo      String
+  nome        String
+  tipo        TipoVaga
+  status      StatusVaga @default(LIVRE)
+  capacidade  Int        @default(1)
+  observacoes String?
+  ativo       Boolean    @default(true)
+  createdAt   DateTime   @default(now()) @map("created_at")
+  updatedAt   DateTime   @updatedAt @map("updated_at")
+  createdBy   String?    @map("created_by")
+  updatedBy   String?    @map("updated_by")
+  deletedAt   DateTime?  @map("deleted_at")
+
+  alocacoes   Alocacao[]
+
+  @@map("vagas")
+}
+
+enum TipoVaga {
+  ELEVADOR
+  BAIA_INTERNA
+  BAIA_EXTERNA
+  AREA_LAVAGEM
+  AREA_FUNILARIA
+  ESTACIONAMENTO
+}
+
+enum StatusVaga {
+  LIVRE
+  OCUPADA
+  RESERVADA
+  MANUTENCAO
+}
+
+model Alocacao {
+  id             String   @id @default(uuid())
+  vagaId         String   @map("vaga_id")
+  ordemServicoId String   @map("ordem_servico_id")
+  funcionarioId  String?  @map("funcionario_id")
+  inicio         DateTime @default(now())
+  fim            DateTime?
+  ativa          Boolean  @default(true)
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  vaga         Vaga         @relation(fields: [vagaId], references: [id])
+  ordemServico OrdemServico @relation(fields: [ordemServicoId], references: [id])
+  funcionario  Funcionario? @relation(fields: [funcionarioId], references: [id])
+
+  @@map("alocacoes")
+}
+
+// ============================================
+// ESTOQUE
+// ============================================
+
+model Produto {
+  id            String           @id @default(uuid())
+  codigo        String?          @unique
+  partNumber    String?          @map("part_number")
+  nome          String
+  descricao     String?
+  categoria     CategoriaProduto
+  unidade       String           @default("UN")
+  precoCompra   Decimal          @default(0) @map("preco_compra")
+  precoVenda    Decimal          @default(0) @map("preco_venda")
+  estoque       Decimal          @default(0)
+  estoqueMinimo Decimal          @default(0) @map("estoque_minimo")
+  localizacao   String?
+  ativo         Boolean          @default(true)
+  createdAt     DateTime         @default(now()) @map("created_at")
+  updatedAt     DateTime         @updatedAt @map("updated_at")
+  createdBy     String?          @map("created_by")
+  updatedBy     String?          @map("updated_by")
+  deletedAt     DateTime?        @map("deleted_at")
+
+  movimentacoes MovimentacaoEstoque[]
+  fornecedores  ProdutoFornecedor[]
+  osItems       OsItem[]
+  pedidoCompraItens PedidoCompraItem[]
+
+  @@map("produtos")
+}
+
+enum CategoriaProduto {
+  PECA
+  FLUIDO
+  FILTRO
+  FERRAMENTA
+  CONSUMIVEL
+  OUTROS
+}
+
+model MovimentacaoEstoque {
+  id         String          @id @default(uuid())
+  produtoId  String          @map("produto_id")
+  tipo       TipoMovimentacao
+  quantidade Decimal
+  custo      Decimal?
+  motivo     String?
+  osId       String?         @map("os_id")
+  pedidoId   String?         @map("pedido_id")
+  userId     String          @map("user_id")
+  createdAt  DateTime        @default(now()) @map("created_at")
+
+  produto    Produto         @relation(fields: [produtoId], references: [id])
+
+  @@map("movimentacoes_estoque")
+}
+
+enum TipoMovimentacao {
+  ENTRADA
+  SAIDA
+  AJUSTE_POSITIVO
+  AJUSTE_NEGATIVO
+}
+
+model ProdutoFornecedor {
+  produtoId       String   @map("produto_id")
+  fornecedorId    String   @map("fornecedor_id")
+  codigoFornecedor String? @map("codigo_fornecedor")
+  precoUltimo     Decimal? @map("preco_ultimo")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  produto    Produto    @relation(fields: [produtoId], references: [id])
+  fornecedor Fornecedor @relation(fields: [fornecedorId], references: [id])
+
+  @@id([produtoId, fornecedorId])
+  @@map("produto_fornecedores")
+}
+
+model PedidoCompra {
+  id           String       @id @default(uuid())
+  fornecedorId String       @map("fornecedor_id")
+  status       StatusPedido @default(RASCUNHO)
+  total        Decimal      @default(0)
+  observacoes  String?
+  createdAt    DateTime     @default(now()) @map("created_at")
+  updatedAt    DateTime     @updatedAt @map("updated_at")
+  createdBy    String?      @map("created_by")
+  updatedBy    String?      @map("updated_by")
+  deletedAt    DateTime?    @map("deleted_at")
+
+  fornecedor   Fornecedor        @relation(fields: [fornecedorId], references: [id])
+  itens        PedidoCompraItem[]
+
+  @@map("pedidos_compra")
+}
+
+enum StatusPedido {
+  RASCUNHO
+  ENVIADO
+  RECEBIDO
+  CANCELADO
+}
+
+model PedidoCompraItem {
+  id           String   @id @default(uuid())
+  pedidoId     String   @map("pedido_id")
+  produtoId    String   @map("produto_id")
+  quantidade   Decimal
+  precoUnitario Decimal @map("preco_unitario")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  pedido       PedidoCompra @relation(fields: [pedidoId], references: [id])
+  produto      Produto      @relation(fields: [produtoId], references: [id])
+
+  @@map("pedidos_compra_itens")
+}
+
+// ============================================
+// SERVIÇOS E TEMPÁRIO
+// ============================================
+
+model TipoServico {
+  id        String            @id @default(uuid())
+  nome      String            @unique
+  categoria CategoriaServico
+  descricao String?
+  ativo     Boolean           @default(true)
+  createdAt DateTime          @default(now()) @map("created_at")
+  updatedAt DateTime          @updatedAt @map("updated_at")
+  deletedAt DateTime?         @map("deleted_at")
+
+  tempario  Tempario[]
+  osItems   OsItem[]
+
+  @@map("tipos_servico")
+}
+
+enum CategoriaServico {
+  FREIOS
+  SUSPENSAO
+  MOTOR
+  CAMBIO
+  ELETRICA
+  AR_CONDICIONADO
+  FUNILARIA
+  LUBRIFICACAO
+  REVISAO
+  OUTROS
+}
+
+model Tempario {
+  id           String   @id @default(uuid())
+  tipoServicoId String  @map("tipo_servico_id")
+  marca        String?
+  modelo       String?
+  anoInicio    Int?     @map("ano_inicio")
+  anoFim       Int?     @map("ano_fim")
+  tempoHoras   Decimal  @map("tempo_horas")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  tipoServico  TipoServico @relation(fields: [tipoServicoId], references: [id])
+
+  @@map("tempario")
+}
+
+// ============================================
+// ORDEM DE SERVIÇO
+// ============================================
+
+model OrdemServico {
+  id               String    @id @default(uuid())
+  numero           String    @unique
+  clienteId        String    @map("cliente_id")
+  veiculoId        String    @map("veiculo_id")
+  status           StatusOs  @default(ABERTA)
+  kmEntrada        Int       @map("km_entrada")
+  kmSaida          Int?      @map("km_saida")
+  previsaoEntrega  DateTime? @map("previsao_entrega")
+  descricaoCliente String?   @map("descricao_cliente")
+  observacoes      String?
+  desconto         Decimal   @default(0)
+  totalPecas       Decimal   @default(0) @map("total_pecas")
+  totalMaoObra     Decimal   @default(0) @map("total_mao_obra")
+  total            Decimal   @default(0)
+  aprovadoEm       DateTime? @map("aprovado_em")
+  iniciadoEm       DateTime? @map("iniciado_em")
+  concluidoEm      DateTime? @map("concluido_em")
+  entregueEm       DateTime? @map("entregue_em")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+  createdBy        String?   @map("created_by")
+  updatedBy        String?   @map("updated_by")
+  deletedAt        DateTime? @map("deleted_at")
+  contratoTexto      String?   @map("contrato_texto")
+  contratoUrl        String?   @map("contrato_url")
+  contratoAssinado   Boolean   @default(false) @map("contrato_assinado")
+  contratoAssinadoEm DateTime? @map("contrato_assinado_em")
+
+  cliente      Cliente    @relation(fields: [clienteId], references: [id])
+  veiculo      Veiculo    @relation(fields: [veiculoId], references: [id])
+  itens        OsItem[]
+  grupos       OsGrupo[]
+  checklist    Checklist?
+  alocacoes    Alocacao[]
+  diagnosticos DiagnosticoIa[]
+  dviToken     DviToken?
+  comissoes    Comissao[]
+
+  @@map("ordens_servico")
+}
+
+enum StatusOs {
+  ABERTA
+  AGUARDANDO_APROVACAO
+  APROVADA
+  EM_EXECUCAO
+  AGUARDANDO_PECA
+  PRONTA
+  ENTREGUE
+  CANCELADA
+}
+
+model OsGrupo {
+  id             String   @id @default(uuid())
+  ordemServicoId String   @map("ordem_servico_id")
+  nome           String
+  ordem          Int      @default(0)
+  subtotal       Decimal  @default(0)
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  ordemServico   OrdemServico @relation(fields: [ordemServicoId], references: [id])
+  itens          OsItem[]
+
+  @@map("os_grupos")
+}
+
+model OsItem {
+  id                 String     @id @default(uuid())
+  ordemServicoId     String     @map("ordem_servico_id")
+  grupoId            String?    @map("grupo_id")
+  tipo               TipoOsItem
+  produtoId          String?    @map("produto_id")
+  tipoServicoId      String?    @map("tipo_servico_id")
+  funcionarioId      String?    @map("funcionario_id")
+  descricao          String
+  quantidade         Decimal    @default(1)
+  precoUnitario      Decimal    @map("preco_unitario")
+  desconto           Decimal    @default(0)
+  total              Decimal
+  fornecidoPeloCliente Boolean  @default(false) @map("fornecido_pelo_cliente")
+  observacoes        String?
+  createdAt          DateTime   @default(now()) @map("created_at")
+  updatedAt          DateTime   @updatedAt @map("updated_at")
+
+  ordemServico  OrdemServico @relation(fields: [ordemServicoId], references: [id])
+  grupo         OsGrupo?     @relation(fields: [grupoId], references: [id])
+  produto       Produto?     @relation(fields: [produtoId], references: [id])
+  tipoServico   TipoServico? @relation(fields: [tipoServicoId], references: [id])
+  funcionario   Funcionario? @relation(fields: [funcionarioId], references: [id])
+  comissoes     Comissao[]
+
+  @@map("os_itens")
+}
+
+enum TipoOsItem {
+  PECA
+  MAO_OBRA
+}
+
+model Comissao {
+  id            String      @id @default(uuid())
+  ordemServicoId String     @map("ordem_servico_id")
+  osItemId      String?     @map("os_item_id")
+  funcionarioId String      @map("funcionario_id")
+  tipo          TipoComissao @default(PERCENTUAL)
+  percentual    Decimal?    // 0.10 = 10%
+  valorFixo     Decimal?    @map("valor_fixo")
+  base          Decimal     @default(0) // valor base para cálculo
+  valorCalculado Decimal    @default(0) @map("valor_calculado")
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+
+  ordemServico  OrdemServico @relation(fields: [ordemServicoId], references: [id])
+  osItem        OsItem?      @relation(fields: [osItemId], references: [id])
+  funcionario   Funcionario  @relation(fields: [funcionarioId], references: [id])
+
+  @@map("comissoes")
+}
+
+model Sequencia {
+  id        String   @id @default(uuid())
+  chave     String   @unique
+  valor     Int      @default(0)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("sequencias")
+}
+
+// ============================================
+// CHECKLIST / DVI
+// ============================================
+
+model ChecklistTemplate {
+  id        String        @id @default(uuid())
+  nome      String        @unique
+  tipo      TipoChecklist
+  ativo     Boolean       @default(true)
+  createdAt DateTime      @default(now()) @map("created_at")
+  updatedAt DateTime      @updatedAt @map("updated_at")
+  deletedAt DateTime?     @map("deleted_at")
+
+  itens      ChecklistTemplateItem[]
+  instancias Checklist[]
+
+  @@map("checklist_templates")
+}
+
+enum TipoChecklist {
+  ENTRADA
+  SAIDA
+  DVI
+  INSPECAO
+}
+
+model ChecklistTemplateItem {
+  id          String            @id @default(uuid())
+  templateId  String            @map("template_id")
+  categoria   String
+  descricao   String
+  tipo        TipoItemChecklist @default(SEMAFORO)
+  obrigatorio Boolean           @default(false)
+  ordem       Int               @default(0)
+  createdAt   DateTime          @default(now()) @map("created_at")
+  updatedAt   DateTime          @updatedAt @map("updated_at")
+
+  template    ChecklistTemplate @relation(fields: [templateId], references: [id])
+
+  @@map("checklist_template_itens")
+}
+
+enum TipoItemChecklist {
+  SEMAFORO
+  TEXTO
+  NUMERO
+  FOTO
+  ASSINATURA
+}
+
+model Checklist {
+  id             String        @id @default(uuid())
+  ordemServicoId String        @unique @map("ordem_servico_id")
+  templateId     String        @map("template_id")
+  tipo           TipoChecklist
+  assinaturaUrl  String?       @map("assinatura_url")
+  concluidoEm    DateTime?     @map("concluido_em")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+  createdBy      String?       @map("created_by")
+  updatedBy      String?       @map("updated_by")
+
+  ordemServico   OrdemServico    @relation(fields: [ordemServicoId], references: [id])
+  template       ChecklistTemplate @relation(fields: [templateId], references: [id])
+  respostas      ChecklistResposta[]
+
+  @@map("checklists")
+}
+
+model ChecklistResposta {
+  id            String         @id @default(uuid())
+  checklistId   String         @map("checklist_id")
+  itemDescricao String         @map("item_descricao")
+  categoria     String
+  status        StatusSemaforo?
+  valor         String?
+  observacao    String?
+  fotos         String[]
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+
+  checklist     Checklist @relation(fields: [checklistId], references: [id])
+
+  @@map("checklist_respostas")
+}
+
+enum StatusSemaforo {
+  OK
+  ATENCAO
+  CRITICO
+}
+
+model DviToken {
+  id             String   @id @default(uuid())
+  ordemServicoId String   @unique @map("ordem_servico_id")
+  token          String   @unique
+  expiresAt      DateTime @map("expires_at")
+  usedAt         DateTime? @map("used_at")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  ordemServico   OrdemServico @relation(fields: [ordemServicoId], references: [id])
+
+  @@map("dvi_tokens")
+}
+
+// ============================================
+// DIAGNÓSTICO IA
+// ============================================
+
+model DiagnosticoIa {
+  id            String           @id @default(uuid())
+  ordemServicoId String          @map("ordem_servico_id")
+  dtcs          String[]
+  sintomas      String?
+  historico     Json
+  status        StatusDiagnostico @default(EM_ANDAMENTO)
+  createdAt     DateTime         @default(now()) @map("created_at")
+  updatedAt     DateTime         @updatedAt @map("updated_at")
+  createdBy     String           @map("created_by")
+
+  ordemServico  OrdemServico @relation(fields: [ordemServicoId], references: [id])
+
+  @@map("diagnosticos_ia")
+}
+
+enum StatusDiagnostico {
+  EM_ANDAMENTO
+  CONCLUIDO
+}
+
+// ============================================
+// CRM & PORTAL
+// ============================================
+
+model InteracaoCrm {
+  id        String          @id @default(uuid())
+  clienteId String          @map("cliente_id")
+  tipo      TipoInteracao
+  canal     String
+  mensagem  String
+  status    StatusInteracao @default(ENVIADO)
+  erro      String?
+  osId      String?         @map("os_id")
+  createdAt DateTime        @default(now()) @map("created_at")
+  createdBy String?         @map("created_by")
+
+  cliente   Cliente         @relation(fields: [clienteId], references: [id])
+
+  @@map("interacoes_crm")
+}
+
+enum TipoInteracao {
+  LEMBRETE
+  ORCAMENTO
+  OS_ENTREGUE
+  ANIVERSARIO
+  MANUAL
+}
+
+enum StatusInteracao {
+  ENVIADO
+  ENTREGUE
+  LIDO
+  ERRO
+}
+
+model ConfiguracaoCrm {
+  id                  String   @id @default(uuid())
+  lembreteInatividade Boolean  @default(true) @map("lembrete_inatividade")
+  diasInatividade     Int      @default(90) @map("dias_inatividade")
+  lembreteAniversario Boolean  @default(true) @map("lembrete_aniversario")
+  mensagemAniversario String   @default("Feliz aniversário, {nome}!") @map("mensagem_aniversario")
+  lembreteRevisao     Boolean  @default(true) @map("lembrete_revisao")
+  kmAntecedencia      Int      @default(500) @map("km_antecedencia")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  @@map("configuracoes_crm")
+}
+
+model PortalOtp {
+  id        String   @id @default(uuid())
+  telefone  String
+  otp       String
+  expiresAt DateTime @map("expires_at")
+  usado     Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("portal_otps")
+}
+
+// ============================================
+// USUÁRIOS (dentro do tenant)
+// ============================================
 
 model Usuario {
   id            String   @id @default(uuid())
@@ -16,10 +684,14 @@ model Usuario {
   nome          String
   email         String   @unique
   role          Role
-  funcionarioId String?  @map("funcionario_id")
+  funcionarioId String?  @unique @map("funcionario_id")
   ativo         Boolean  @default(true)
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
+  deletedAt     DateTime? @map("deleted_at")
+
+  funcionario   Funcionario? @relation(fields: [funcionarioId], references: [id])
+  notificacoes  Notificacao[]
 
   @@map("usuarios")
 }
@@ -32,3 +704,54 @@ enum Role {
   CUSTOMER
 }
 
+// ============================================
+// CONFIGURAÇÕES DO TENANT
+// ============================================
+
+model Configuracao {
+  id              String   @id @default(uuid())
+  nomeOficina     String   @map("nome_oficina")
+  cnpj            String?
+  ie              String?
+  im              String?
+  telefone        String?
+  email           String?
+  site            String?
+  endereco        Json?
+  logoUrl         String?  @map("logo_url")
+  textoGarantia   String?  @default("Garantia de 90 dias para peças e serviços") @map("texto_garantia")
+  valorHoraPadrao Decimal? @map("valor_hora_padrao")
+  osNumeroInicial Int      @default(1) @map("os_numero_inicial")
+  diasGarantia    Int      @default(90) @map("dias_garantia")
+  whatsappProvider String? @map("whatsapp_provider")
+  whatsappApiUrl  String?  @map("whatsapp_api_url")
+  whatsappApiKey  String?  @map("whatsapp_api_key")
+  whatsappNumero  String?  @map("whatsapp_numero")
+  placaApiUrl     String?  @map("placa_api_url")
+  placaApiKey     String?  @map("placa_api_key")
+  msgOrcamento    String?  @map("msg_orcamento")
+  msgOsEntregue   String?  @map("msg_os_entregue")
+  msgLembreteRevisao String? @map("msg_lembrete_revisao")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+  updatedBy       String?  @map("updated_by")
+  deletedAt       DateTime? @map("deleted_at")
+
+  @@map("configuracoes")
+}
+
+model Notificacao {
+  id        String    @id @default(uuid())
+  usuarioId String    @map("usuario_id")
+  tipo      String
+  titulo    String
+  mensagem  String
+  lida      Boolean   @default(false)
+  link      String?
+  createdAt DateTime  @default(now()) @map("created_at")
+  lidaEm    DateTime? @map("lida_em")
+
+  usuario   Usuario   @relation(fields: [usuarioId], references: [id])
+
+  @@map("notificacoes")
+}

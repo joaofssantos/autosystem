@@ -3,15 +3,14 @@ import type { PrismaClient } from '@prisma/client';
 
 declare module 'fastify' {
   interface FastifyRequest {
-    user: {
+    user?: {
       id: string;
       role: Role;
       tenantSchema: string;
       tenantId: string;
       email?: string;
     };
-    tenantSchema: string;
-    prisma: PrismaClient;
+    tenantSchema?: string;
+    prisma?: PrismaClient;
   }
 }
-

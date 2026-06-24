@@ -1,0 +1,635 @@
+import { Prisma, type PrismaClient, type StatusOs, type TipoOsItem } from '@prisma/client';
+import { buildMeta } from '@oficina/shared';
+
+import { BusinessRuleError, NotFoundError } from '../../lib/errors.js';
+import { EstoqueService } from '../estoque/estoque.service.js';
+import { PatioService } from '../patio/patio.service.js';
+import { NotificacaoService, buscarUsuariosPorRoles } from '../notificacoes/notificacoes.service.js';
+import type {
+  AdicionarItemBody,
+  AlocarVagaBody,
+  AtualizarGrupoBody,
+  AtualizarItemBody,
+  AtualizarOsBody,
+  CriarOsBody,
+  GrupoBody,
+  ListarOsQuery,
+  TransitarStatusBody,
+} from './os.schema.js';
+
+function toDecimal(value: number) {
+  return new Prisma.Decimal(value);
+}
+
+function computeItemTotal(params: {
+  tipo: TipoOsItem;
+  precoUnitario: Prisma.Decimal;
+  quantidade: Prisma.Decimal;
+  desconto: Prisma.Decimal;
+  fornecidoPeloCliente: boolean;
+}) {
+  if (params.tipo === 'PECA' && params.fornecidoPeloCliente) {
+    return toDecimal(0);
+  }
+  const oneMinusDiscount = toDecimal(1).minus(params.desconto);
+  return params.precoUnitario.mul(params.quantidade).mul(oneMinusDiscount);
+}
+
+type NextOsNumberResult = { numero: string; seq: number };
+type DbClient = Prisma.TransactionClient | PrismaClient;
+
+export class OsService {
+  constructor(private prisma: PrismaClient) {}
+
+  private validarTransicao(atual: StatusOs, novo: StatusOs) {
+    const transicoes: Record<StatusOs, StatusOs[]> = {
+      ABERTA: ['AGUARDANDO_APROVACAO', 'APROVADA', 'EM_EXECUCAO', 'CANCELADA'],
+      AGUARDANDO_APROVACAO: ['APROVADA', 'CANCELADA'],
+      APROVADA: ['EM_EXECUCAO', 'CANCELADA'],
+      EM_EXECUCAO: ['AGUARDANDO_PECA', 'PRONTA', 'CANCELADA'],
+      AGUARDANDO_PECA: ['EM_EXECUCAO', 'CANCELADA'],
+      PRONTA: ['ENTREGUE', 'CANCELADA'],
+      ENTREGUE: [],
+      CANCELADA: [],
+    };
+
+    if (!transicoes[atual].includes(novo)) {
+      throw new BusinessRuleError(`Transição inválida: ${atual} → ${novo}`);
+    }
+  }
+
+  private async nextOsNumero(tx: DbClient): Promise<NextOsNumberResult> {
+    // tx pode ser PrismaClient ou TransactionClient
+    await tx.sequencia.upsert({
+      where: { chave: 'os_numero' },
+      create: { chave: 'os_numero', valor: 0 },
+      update: {},
+    });
+
+    const updated = await tx.sequencia.update({
+      where: { chave: 'os_numero' },
+      data: { valor: { increment: 1 } },
+    });
+
+    const seq = updated.valor;
+    const numero = `OS-${String(seq).padStart(4, '0')}`;
+    return { numero, seq };
+  }
+
+  async listar(params: ListarOsQuery) {
+    const from = params.from ? new Date(params.from) : undefined;
+    const to = params.to ? new Date(params.to) : undefined;
+
+    const where = {
+      deletedAt: null,
+      ...(params.status ? { status: params.status } : {}),
+      ...(params.clienteId ? { clienteId: params.clienteId } : {}),
+      ...(params.veiculoId ? { veiculoId: params.veiculoId } : {}),
+      ...(from || to
+        ? {
+            createdAt: {
+              ...(from ? { gte: from } : {}),
+              ...(to ? { lt: to } : {}),
+            },
+          }
+        : {}),
+    } satisfies Prisma.OrdemServicoWhereInput;
+
+    const [total, data] = await Promise.all([
+      this.prisma.ordemServico.count({ where }),
+      this.prisma.ordemServico.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: (params.page - 1) * params.pageSize,
+        take: params.pageSize,
+        include: {
+          cliente: { select: { id: true, nome: true } },
+          veiculo: { select: { id: true, placa: true, marca: true, modelo: true } },
+        },
+      }),
+    ]);
+
+    return { data, meta: buildMeta(total, params.page, params.pageSize) };
+  }
+
+  async buscarPorId(id: string) {
+    const os = await this.prisma.ordemServico.findFirst({
+      where: { id, deletedAt: null },
+      include: {
+        cliente: true,
+        veiculo: true,
+        grupos: { orderBy: { ordem: 'asc' } },
+        itens: { orderBy: { createdAt: 'asc' } },
+        checklist: true,
+        alocacoes: { where: { ativa: true }, orderBy: { inicio: 'desc' }, take: 1, include: { vaga: true, funcionario: true } },
+      },
+    });
+    if (!os) throw new NotFoundError('OS não encontrada');
+    return { data: os };
+  }
+
+  async buscarPorNumero(numero: string) {
+    const os = await this.prisma.ordemServico.findFirst({ where: { numero, deletedAt: null } });
+    if (!os) throw new NotFoundError('OS não encontrada');
+    return { data: os };
+  }
+
+  async criar(data: CriarOsBody, userId: string) {
+    const created = await this.prisma.$transaction(async (tx) => {
+      const { numero } = await this.nextOsNumero(tx);
+
+      const os = await tx.ordemServico.create({
+        data: {
+          numero,
+          clienteId: data.clienteId,
+          veiculoId: data.veiculoId,
+          kmEntrada: data.kmEntrada,
+          previsaoEntrega: data.previsaoEntrega ? new Date(data.previsaoEntrega) : null,
+          descricaoCliente: data.descricaoCliente ?? null,
+          observacoes: data.observacoes ?? null,
+          status: 'ABERTA',
+          createdBy: userId,
+          desconto: toDecimal(0),
+        },
+      });
+
+      if (data.vagaId) {
+        const patio = new PatioService(tx);
+        await patio.criarAlocacao({
+          vagaId: data.vagaId,
+          ordemServicoId: os.id,
+          funcionarioId: data.funcionarioId,
+        });
+      }
+
+      if (data.funcionarioId) {
+        const usuario = await tx.usuario.findFirst({
+          where: { deletedAt: null, ativo: true, funcionarioId: data.funcionarioId },
+          select: { id: true },
+        });
+        if (usuario) {
+          const veiculo = await tx.veiculo.findFirst({
+            where: { id: os.veiculoId, deletedAt: null },
+            select: { placa: true },
+          });
+          const notif = new NotificacaoService(tx);
+          await notif.criar({
+            usuarioId: usuario.id,
+            tipo: 'OS_ALOCADA',
+            titulo: 'Nova OS alocada para você',
+            mensagem: `OS #${os.numero} — ${veiculo?.placa ?? ''}`.trim(),
+            link: `/os/${os.id}`,
+          });
+        }
+      }
+
+      return os;
+    });
+
+    return { data: created, message: 'OS criada com sucesso' };
+  }
+
+  async atualizar(id: string, data: AtualizarOsBody, userId: string) {
+    const existing = await this.prisma.ordemServico.findFirst({ where: { id, deletedAt: null } });
+    if (!existing) throw new NotFoundError('OS não encontrada');
+
+    const updated = await this.prisma.ordemServico.update({
+      where: { id },
+      data: {
+        ...(typeof data.kmEntrada === 'number' ? { kmEntrada: data.kmEntrada } : {}),
+        ...(data.descricaoCliente !== undefined ? { descricaoCliente: data.descricaoCliente ?? null } : {}),
+        ...(data.observacoes !== undefined ? { observacoes: data.observacoes ?? null } : {}),
+        ...(data.previsaoEntrega !== undefined ? { previsaoEntrega: data.previsaoEntrega ? new Date(data.previsaoEntrega) : null } : {}),
+        ...(typeof data.desconto === 'number' ? { desconto: toDecimal(data.desconto) } : {}),
+        updatedBy: userId,
+      },
+    });
+
+    return { data: updated, message: 'OS atualizada com sucesso' };
+  }
+
+  async deletar(id: string, userId: string) {
+    const os = await this.prisma.ordemServico.findFirst({ where: { id, deletedAt: null } });
+    if (!os) throw new NotFoundError('OS não encontrada');
+    if (!(os.status === 'ABERTA' || os.status === 'CANCELADA')) {
+      throw new BusinessRuleError('Só é possível remover OS com status ABERTA ou CANCELADA');
+    }
+
+    const deleted = await this.prisma.ordemServico.update({
+      where: { id },
+      data: { deletedAt: new Date(), updatedBy: userId },
+    });
+    return { data: deleted, message: 'OS removida' };
+  }
+
+  async adicionarGrupo(osId: string, data: GrupoBody, userId: string) {
+    const os = await this.prisma.ordemServico.findFirst({ where: { id: osId, deletedAt: null } });
+    if (!os) throw new NotFoundError('OS não encontrada');
+    if (os.status === 'ENTREGUE' || os.status === 'CANCELADA') {
+      throw new BusinessRuleError('Não é possível alterar grupos em OS finalizada');
+    }
+
+    const created = await this.prisma.osGrupo.create({
+      data: {
+        ordemServicoId: osId,
+        nome: data.nome,
+        ordem: data.ordem ?? 0,
+        subtotal: toDecimal(0),
+      },
+    });
+    return { data: created, message: 'Grupo adicionado' };
+  }
+
+  async atualizarGrupo(osId: string, grupoId: string, data: AtualizarGrupoBody) {
+    const grupo = await this.prisma.osGrupo.findFirst({ where: { id: grupoId, ordemServicoId: osId } });
+    if (!grupo) throw new NotFoundError('Grupo não encontrado');
+
+    const updated = await this.prisma.osGrupo.update({
+      where: { id: grupoId },
+      data: {
+        ...(data.nome ? { nome: data.nome } : {}),
+        ...(typeof data.ordem === 'number' ? { ordem: data.ordem } : {}),
+      },
+    });
+    return { data: updated, message: 'Grupo atualizado' };
+  }
+
+  async deletarGrupo(osId: string, grupoId: string) {
+    const grupo = await this.prisma.osGrupo.findFirst({ where: { id: grupoId, ordemServicoId: osId } });
+    if (!grupo) throw new NotFoundError('Grupo não encontrado');
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.osItem.deleteMany({ where: { grupoId, ordemServicoId: osId } });
+      await tx.osGrupo.delete({ where: { id: grupoId } });
+      await this.recalcularTotais(osId, tx);
+    });
+
+    return { data: { id: grupoId }, message: 'Grupo removido' };
+  }
+
+  async adicionarItem(osId: string, data: AdicionarItemBody, userId: string) {
+    const os = await this.prisma.ordemServico.findFirst({ where: { id: osId, deletedAt: null } });
+    if (!os) throw new NotFoundError('OS não encontrada');
+    if (os.status === 'ENTREGUE' || os.status === 'CANCELADA') {
+      throw new BusinessRuleError('Não é possível alterar itens em OS finalizada');
+    }
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      let precoUnitario = toDecimal(data.precoUnitario);
+
+      if (data.tipo === 'PECA') {
+        if (!data.produtoId) throw new BusinessRuleError('PECA requer produtoId');
+        const produto = await tx.produto.findFirst({ where: { id: data.produtoId, deletedAt: null } });
+        if (!produto) throw new NotFoundError('Produto não encontrado');
+        // SNAPSHOT obrigatório
+        precoUnitario = produto.precoVenda;
+      } else {
+        if (!data.tipoServicoId) throw new BusinessRuleError('MAO_OBRA requer tipoServicoId');
+      }
+
+      const quantidade = toDecimal(data.quantidade);
+      const desconto = toDecimal(data.desconto ?? 0);
+      const total = computeItemTotal({
+        tipo: data.tipo,
+        precoUnitario,
+        quantidade,
+        desconto,
+        fornecidoPeloCliente: data.fornecidoPeloCliente ?? false,
+      });
+
+      const item = await tx.osItem.create({
+        data: {
+          ordemServicoId: osId,
+          grupoId: data.grupoId ?? null,
+          tipo: data.tipo,
+          produtoId: data.produtoId ?? null,
+          tipoServicoId: data.tipoServicoId ?? null,
+          funcionarioId: data.funcionarioId ?? null,
+          descricao: data.descricao,
+          quantidade,
+          precoUnitario,
+          desconto,
+          total,
+          fornecidoPeloCliente: data.fornecidoPeloCliente ?? false,
+          observacoes: data.observacoes ?? null,
+        },
+      });
+
+      await this.recalcularTotais(osId, tx);
+      return item;
+    });
+
+    return { data: created, message: 'Item adicionado' };
+  }
+
+  async atualizarItem(osId: string, itemId: string, data: AtualizarItemBody, userId: string) {
+    const existing = await this.prisma.osItem.findFirst({ where: { id: itemId, ordemServicoId: osId } });
+    if (!existing) throw new NotFoundError('Item não encontrado');
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      let precoUnitario: Prisma.Decimal | undefined;
+
+      if (data.tipo === 'PECA' || existing.tipo === 'PECA') {
+        if (existing.tipo === 'PECA') {
+          // mantém snapshot do preço da peça, não recalcula pelo produto atual
+          precoUnitario = existing.precoUnitario;
+        }
+      }
+
+      if (data.tipo === 'MAO_OBRA' && data.precoUnitario !== undefined) {
+        precoUnitario = toDecimal(data.precoUnitario);
+      }
+
+      const quantidade = data.quantidade !== undefined ? toDecimal(data.quantidade) : existing.quantidade;
+      const desconto = data.desconto !== undefined ? toDecimal(data.desconto) : existing.desconto;
+      const fornecidoPeloCliente =
+        data.fornecidoPeloCliente !== undefined ? data.fornecidoPeloCliente : existing.fornecidoPeloCliente;
+      const tipo = (data.tipo ?? existing.tipo) as TipoOsItem;
+
+      const total = computeItemTotal({
+        tipo,
+        precoUnitario: precoUnitario ?? existing.precoUnitario,
+        quantidade,
+        desconto,
+        fornecidoPeloCliente,
+      });
+
+      const item = await tx.osItem.update({
+        where: { id: itemId },
+        data: {
+          ...(data.grupoId !== undefined ? { grupoId: data.grupoId ?? null } : {}),
+          ...(data.funcionarioId !== undefined ? { funcionarioId: data.funcionarioId ?? null } : {}),
+          ...(data.descricao !== undefined ? { descricao: data.descricao } : {}),
+          ...(data.quantidade !== undefined ? { quantidade } : {}),
+          ...(precoUnitario ? { precoUnitario } : {}),
+          ...(data.desconto !== undefined ? { desconto } : {}),
+          ...(data.fornecidoPeloCliente !== undefined ? { fornecidoPeloCliente } : {}),
+          ...(data.observacoes !== undefined ? { observacoes: data.observacoes ?? null } : {}),
+          total,
+        },
+      });
+
+      await this.recalcularTotais(osId, tx);
+      return item;
+    });
+
+    return { data: updated, message: 'Item atualizado' };
+  }
+
+  async deletarItem(osId: string, itemId: string) {
+    const existing = await this.prisma.osItem.findFirst({ where: { id: itemId, ordemServicoId: osId } });
+    if (!existing) throw new NotFoundError('Item não encontrado');
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.osItem.delete({ where: { id: itemId } });
+      await this.recalcularTotais(osId, tx);
+    });
+
+    return { data: { id: itemId }, message: 'Item removido' };
+  }
+
+  async recalcularTotais(osId: string, tx: DbClient = this.prisma) {
+    const os = await tx.ordemServico.findFirst({ where: { id: osId, deletedAt: null } });
+    if (!os) throw new NotFoundError('OS não encontrada');
+
+    const itens = await tx.osItem.findMany({ where: { ordemServicoId: osId } });
+
+    const updates: Array<Promise<unknown>> = [];
+    const totalsByGroup = new Map<string, Prisma.Decimal>();
+
+    let totalPecas = toDecimal(0);
+    let totalMaoObra = toDecimal(0);
+
+    for (const item of itens) {
+      const nextTotal = computeItemTotal({
+        tipo: item.tipo,
+        precoUnitario: item.precoUnitario,
+        quantidade: item.quantidade,
+        desconto: item.desconto,
+        fornecidoPeloCliente: item.fornecidoPeloCliente,
+      });
+
+      if (!item.total.equals(nextTotal)) {
+        updates.push(tx.osItem.update({ where: { id: item.id }, data: { total: nextTotal } }));
+      }
+
+      if (item.grupoId) {
+        totalsByGroup.set(item.grupoId, (totalsByGroup.get(item.grupoId) ?? toDecimal(0)).add(nextTotal));
+      }
+
+      if (item.tipo === 'PECA') {
+        if (!item.fornecidoPeloCliente) totalPecas = totalPecas.add(nextTotal);
+      } else {
+        totalMaoObra = totalMaoObra.add(nextTotal);
+      }
+    }
+
+    const grupos = await tx.osGrupo.findMany({ where: { ordemServicoId: osId } });
+    for (const g of grupos) {
+      const subtotal = totalsByGroup.get(g.id) ?? toDecimal(0);
+      if (!g.subtotal.equals(subtotal)) {
+        updates.push(tx.osGrupo.update({ where: { id: g.id }, data: { subtotal } }));
+      }
+    }
+
+    await Promise.all(updates);
+
+    const total = totalPecas.add(totalMaoObra).mul(toDecimal(1).minus(os.desconto));
+
+    await tx.ordemServico.update({
+      where: { id: osId },
+      data: {
+        totalPecas,
+        totalMaoObra,
+        total,
+      },
+    });
+  }
+
+  async transitarStatus(osId: string, data: TransitarStatusBody, userId: string) {
+    const os = await this.prisma.ordemServico.findFirst({
+      where: { id: osId, deletedAt: null },
+      include: { itens: true, cliente: { select: { nome: true } } },
+    });
+    if (!os) throw new NotFoundError('OS não encontrada');
+
+    const novoStatus = data.novoStatus as StatusOs;
+    this.validarTransicao(os.status, novoStatus);
+
+    if (novoStatus === 'ENTREGUE') {
+      if (typeof data.kmSaida !== 'number') throw new BusinessRuleError('KM de saída obrigatório ao entregar');
+
+      const updated = await this.prisma.$transaction(async (tx) => {
+        // 1) Atualizar KM do veículo
+        await tx.veiculo.update({ where: { id: os.veiculoId }, data: { km: data.kmSaida } });
+
+        // 2) Encerrar alocação ativa (via PatioService)
+        const patio = new PatioService(tx);
+        await patio.encerrarAlocacoesAtivasPorOs(os.id);
+
+        // 3) Baixar estoque das peças (via EstoqueService)
+        const estoque = new EstoqueService(tx);
+        const pecas = os.itens.filter((i) => i.tipo === 'PECA' && !i.fornecidoPeloCliente && i.produtoId);
+        for (const peca of pecas) {
+          await estoque.registrarMovimentacao(
+            {
+              produtoId: peca.produtoId!,
+              tipo: 'SAIDA',
+              quantidade: peca.quantidade.toNumber(),
+              osId: os.id,
+              motivo: `OS ${os.numero}`,
+            },
+            userId,
+          );
+        }
+
+        // 4) Calcular e registrar comissões (por item MAO_OBRA)
+        await tx.comissao.deleteMany({ where: { ordemServicoId: os.id } });
+
+        const maoObraItens = os.itens.filter((i) => i.tipo === 'MAO_OBRA' && i.funcionarioId);
+        for (const item of maoObraItens) {
+          const funcionario = await tx.funcionario.findFirst({
+            where: { id: item.funcionarioId!, deletedAt: null },
+          });
+          if (!funcionario) continue;
+
+          const base = item.total;
+          let valorCalculado = toDecimal(0);
+          if (funcionario.tipoComissao === 'PERCENTUAL') {
+            const perc = funcionario.percentualComissao ?? toDecimal(0);
+            valorCalculado = base.mul(perc);
+            await tx.comissao.create({
+              data: {
+                ordemServicoId: os.id,
+                osItemId: item.id,
+                funcionarioId: funcionario.id,
+                tipo: 'PERCENTUAL',
+                percentual: perc,
+                valorFixo: null,
+                base,
+                valorCalculado,
+              },
+            });
+          } else {
+            const fixo = funcionario.valorComissao ?? toDecimal(0);
+            valorCalculado = fixo;
+            await tx.comissao.create({
+              data: {
+                ordemServicoId: os.id,
+                osItemId: item.id,
+                funcionarioId: funcionario.id,
+                tipo: 'VALOR_FIXO',
+                percentual: null,
+                valorFixo: fixo,
+                base,
+                valorCalculado,
+              },
+            });
+          }
+        }
+
+        return tx.ordemServico.update({
+          where: { id: osId },
+          data: {
+            status: 'ENTREGUE',
+            kmSaida: data.kmSaida,
+            entregueEm: new Date(),
+            updatedBy: userId,
+          },
+        });
+      });
+
+      return { data: updated, message: 'Status atualizado' };
+    }
+
+    if (novoStatus === 'CANCELADA') {
+      const updated = await this.prisma.$transaction(async (tx) => {
+        // Liberar alocação de vaga (sem baixar estoque e sem comissão)
+        const patio = new PatioService(tx);
+        await patio.encerrarAlocacoesAtivasPorOs(os.id);
+
+        return tx.ordemServico.update({
+          where: { id: osId },
+          data: {
+            status: 'CANCELADA',
+            updatedBy: userId,
+          },
+        });
+      });
+      return { data: updated, message: 'Status atualizado' };
+    }
+
+    const updated = await this.prisma.ordemServico.update({
+      where: { id: osId },
+      data: {
+        status: novoStatus,
+        ...(novoStatus === 'APROVADA' ? { aprovadoEm: new Date() } : {}),
+        ...(novoStatus === 'EM_EXECUCAO' ? { iniciadoEm: new Date() } : {}),
+        ...(novoStatus === 'PRONTA' ? { concluidoEm: new Date() } : {}),
+        updatedBy: userId,
+      },
+    });
+
+    if (novoStatus === 'PRONTA') {
+      const destinatarios = await buscarUsuariosPorRoles(this.prisma, ['OWNER', 'MANAGER', 'RECEPTIONIST']);
+      const notif = new NotificacaoService(this.prisma);
+      await Promise.all(
+        destinatarios.map((usuarioId) =>
+          notif.criar({
+            usuarioId,
+            tipo: 'OS_PRONTA',
+            titulo: 'OS pronta para entrega',
+            mensagem: `OS #${os.numero} — ${os.cliente.nome}`,
+            link: `/os/${os.id}`,
+          }),
+        ),
+      );
+    }
+
+    return { data: updated, message: 'Status atualizado' };
+  }
+
+  async alocarVaga(osId: string, data: AlocarVagaBody, userId: string) {
+    const os = await this.prisma.ordemServico.findFirst({ where: { id: osId, deletedAt: null } });
+    if (!os) throw new NotFoundError('OS não encontrada');
+    if (os.status === 'ENTREGUE' || os.status === 'CANCELADA') {
+      throw new BusinessRuleError('Não é possível alocar vaga em OS finalizada');
+    }
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      // Encerra qualquer alocação ativa atual desta OS
+      const patio = new PatioService(tx);
+      await patio.encerrarAlocacoesAtivasPorOs(osId);
+      const res = await patio.criarAlocacao({
+        vagaId: data.vagaId,
+        ordemServicoId: osId,
+        funcionarioId: data.funcionarioId,
+      });
+
+      if (data.funcionarioId) {
+        const usuario = await tx.usuario.findFirst({
+          where: { deletedAt: null, ativo: true, funcionarioId: data.funcionarioId },
+          select: { id: true },
+        });
+        if (usuario) {
+          const veiculo = await tx.veiculo.findFirst({
+            where: { id: os.veiculoId, deletedAt: null },
+            select: { placa: true },
+          });
+          const notif = new NotificacaoService(tx);
+          await notif.criar({
+            usuarioId: usuario.id,
+            tipo: 'OS_ALOCADA',
+            titulo: 'Nova OS alocada para você',
+            mensagem: `OS #${os.numero} — ${veiculo?.placa ?? ''}`.trim(),
+            link: `/os/${os.id}`,
+          });
+        }
+      }
+
+      return res.data;
+    });
+
+    return { data: created, message: 'Vaga alocada com sucesso' };
+  }
+}

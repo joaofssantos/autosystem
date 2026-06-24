@@ -1,0 +1,319 @@
+import type { Prisma, PrismaClient } from '@prisma/client';
+import { NotFoundError } from '../../lib/errors.js';
+import type { ClientesQuery, DreQuery, EstoqueQuery, FinanceiroQuery, ProdutividadeQuery } from './relatorios.schema.js';
+
+export class RelatoriosService {
+  constructor(private prisma: PrismaClient) {}
+
+  private toNumber(value: Prisma.Decimal | null | undefined): number {
+    if (!value) return 0;
+    return value.toNumber();
+  }
+
+  async produtividade(params: ProdutividadeQuery) {
+    const de = new Date(params.de);
+    const ate = new Date(params.ate);
+    const funcionarioId = params.funcionarioId ?? null;
+
+    const rows = await this.prisma.$queryRaw<
+      Array<{
+        id: string;
+        nome: string;
+        total_os: bigint;
+        receita_total: Prisma.Decimal;
+        receita_mao_obra: Prisma.Decimal;
+        total_comissoes: Prisma.Decimal;
+      }>
+    >`
+      WITH base AS (
+        SELECT
+          f.id,
+          f.nome,
+          os.id as os_id,
+          i.total as item_total,
+          i.tipo as item_tipo,
+          c.valor_calculado as comissao_valor
+        FROM funcionarios f
+        LEFT JOIN os_itens i ON i.funcionario_id = f.id
+        LEFT JOIN ordens_servico os ON os.id = i.ordem_servico_id
+          AND os.status = 'ENTREGUE'
+          AND os.entregue_em BETWEEN ${de} AND ${ate}
+          AND os.deleted_at IS NULL
+        LEFT JOIN comissoes c ON c.funcionario_id = f.id
+          AND c.created_at BETWEEN ${de} AND ${ate}
+        WHERE f.deleted_at IS NULL
+          AND (${funcionarioId}::uuid IS NULL OR f.id = ${funcionarioId}::uuid)
+      )
+      SELECT
+        id,
+        nome,
+        COUNT(DISTINCT os_id) AS total_os,
+        COALESCE(SUM(item_total), 0) AS receita_total,
+        COALESCE(SUM(CASE WHEN item_tipo = 'MAO_OBRA' THEN item_total ELSE 0 END), 0) AS receita_mao_obra,
+        COALESCE(SUM(comissao_valor), 0) AS total_comissoes
+      FROM base
+      GROUP BY id, nome
+      ORDER BY receita_total DESC;
+    `;
+
+    return {
+      data: rows.map((r) => ({
+        id: r.id,
+        nome: r.nome,
+        totalOs: Number(r.total_os),
+        receitaTotal: r.receita_total.toNumber(),
+        receitaMaoObra: r.receita_mao_obra.toNumber(),
+        totalComissoes: r.total_comissoes.toNumber(),
+      })),
+    };
+  }
+
+  async financeiro(params: FinanceiroQuery) {
+    const de = new Date(params.de);
+    const ate = new Date(params.ate);
+
+    const row = await this.prisma.$queryRaw<
+      Array<{
+        total: Prisma.Decimal;
+        pecas: Prisma.Decimal;
+        mao_obra: Prisma.Decimal;
+        descontos: Prisma.Decimal;
+        os_count: bigint;
+      }>
+    >`
+      WITH receita AS (
+        SELECT
+          COALESCE(SUM(total), 0) AS total,
+          COALESCE(SUM(total_pecas), 0) AS pecas,
+          COALESCE(SUM(total_mao_obra), 0) AS mao_obra,
+          COALESCE(SUM(desconto), 0) AS descontos,
+          COUNT(*) AS os_count
+        FROM ordens_servico
+        WHERE status = 'ENTREGUE'
+          AND entregue_em BETWEEN ${de} AND ${ate}
+          AND deleted_at IS NULL
+      )
+      SELECT * FROM receita;
+    `;
+
+    const r = row[0]!;
+    const total = r.total.toNumber();
+    const osCount = Number(r.os_count);
+    const ticketMedio = osCount ? total / osCount : 0;
+
+    return {
+      data: {
+        faturamentoTotal: total,
+        pecas: r.pecas.toNumber(),
+        maoObra: r.mao_obra.toNumber(),
+        descontos: r.descontos.toNumber(),
+        osConcluidas: osCount,
+        ticketMedio,
+      },
+    };
+  }
+
+  async dre(params: DreQuery) {
+    const de = new Date(params.de);
+    const ate = new Date(params.ate);
+
+    const rows = await this.prisma.$queryRaw<
+      Array<{
+        bruto_pecas: Prisma.Decimal;
+        bruto_mao_obra: Prisma.Decimal;
+        receita_liquida: Prisma.Decimal;
+        descontos_concedidos: Prisma.Decimal;
+        custo_mercadorias: Prisma.Decimal | null;
+        lucro_bruto: Prisma.Decimal | null;
+        margem_percent: Prisma.Decimal | null;
+      }>
+    >`
+      WITH receita AS (
+        SELECT
+          COALESCE(SUM(total_pecas), 0)    AS bruto_pecas,
+          COALESCE(SUM(total_mao_obra), 0) AS bruto_mao_obra,
+          COALESCE(SUM(total), 0)          AS receita_liquida,
+          COALESCE(SUM(desconto), 0)       AS descontos_concedidos
+        FROM ordens_servico
+        WHERE status = 'ENTREGUE'
+          AND entregue_em BETWEEN ${de} AND ${ate}
+          AND deleted_at IS NULL
+      ),
+      custo_pecas AS (
+        SELECT COALESCE(SUM(m.custo * m.quantidade), 0) AS custo_total
+        FROM movimentacoes_estoque m
+        WHERE m.tipo = 'SAIDA'
+          AND m.os_id IS NOT NULL
+          AND m.created_at BETWEEN ${de} AND ${ate}
+      )
+      SELECT
+        r.bruto_pecas,
+        r.bruto_mao_obra,
+        r.receita_liquida,
+        r.descontos_concedidos,
+        cp.custo_total AS custo_mercadorias,
+        (r.receita_liquida - cp.custo_total) AS lucro_bruto,
+        ROUND(((r.receita_liquida - cp.custo_total) / NULLIF(r.receita_liquida, 0)) * 100, 2) AS margem_percent
+      FROM receita r, custo_pecas cp;
+    `;
+
+    const d = rows[0]!;
+    return {
+      data: {
+        brutoPecas: d.bruto_pecas.toNumber(),
+        brutoMaoObra: d.bruto_mao_obra.toNumber(),
+        receitaLiquida: d.receita_liquida.toNumber(),
+        descontosConcedidos: d.descontos_concedidos.toNumber(),
+        custoMercadorias: this.toNumber(d.custo_mercadorias),
+        lucroBruto: this.toNumber(d.lucro_bruto),
+        margemPercent: this.toNumber(d.margem_percent),
+      },
+    };
+  }
+
+  async estoque(params: EstoqueQuery) {
+    const de = new Date(params.de);
+    const ate = new Date(params.ate);
+    const categoria = params.categoria ?? null;
+
+    const rows = await this.prisma.$queryRaw<
+      Array<{
+        id: string;
+        nome: string;
+        categoria: string;
+        saldo_atual: Prisma.Decimal;
+        quantidade_movimentada: Prisma.Decimal;
+        num_movimentacoes: bigint;
+        indice_giro: Prisma.Decimal | null;
+      }>
+    >`
+      WITH giro AS (
+        SELECT
+          p.id,
+          p.nome,
+          p.categoria,
+          p.estoque                              AS saldo_atual,
+          COALESCE(SUM(m.quantidade), 0)         AS quantidade_movimentada,
+          COUNT(m.id)                            AS num_movimentacoes,
+          ROUND(COALESCE(SUM(m.quantidade), 0) /
+            NULLIF(p.estoque, 0), 2)             AS indice_giro
+        FROM produtos p
+        LEFT JOIN movimentacoes_estoque m ON m.produto_id = p.id
+          AND m.tipo = 'SAIDA'
+          AND m.created_at BETWEEN ${de} AND ${ate}
+        WHERE p.deleted_at IS NULL AND p.ativo = true
+          AND (${categoria}::text IS NULL OR p.categoria = ${categoria}::text)
+        GROUP BY p.id, p.nome, p.categoria, p.estoque
+      )
+      SELECT * FROM giro
+      ORDER BY quantidade_movimentada DESC
+      LIMIT 200;
+    `;
+
+    const criticos = (await this.prisma.produto.findMany({
+      where: { deletedAt: null, ativo: true },
+      select: { id: true, nome: true, estoque: true, estoqueMinimo: true, categoria: true },
+    })).filter((p) => p.estoque.lte(p.estoqueMinimo));
+
+    return {
+      data: {
+        giro: rows.map((r) => ({
+          id: r.id,
+          nome: r.nome,
+          categoria: r.categoria,
+          saldoAtual: r.saldo_atual.toNumber(),
+          quantidadeMovimentada: r.quantidade_movimentada.toNumber(),
+          numMovimentacoes: Number(r.num_movimentacoes),
+          indiceGiro: r.indice_giro ? r.indice_giro.toNumber() : null,
+        })),
+        alertas: criticos.map((p) => ({
+          id: p.id,
+          nome: p.nome,
+          categoria: p.categoria,
+          estoque: p.estoque.toNumber(),
+          estoqueMinimo: p.estoqueMinimo.toNumber(),
+        })),
+      },
+    };
+  }
+
+  async clientes(params: ClientesQuery) {
+    const de = new Date(params.de);
+    const ate = new Date(params.ate);
+    const inativosDias = params.inativosDias;
+    const limiteInativo = new Date(Date.now() - inativosDias * 24 * 60 * 60 * 1000);
+
+    const rows = await this.prisma.$queryRaw<
+      Array<{
+        id: string;
+        nome: string;
+        total_os: bigint;
+        receita_total: Prisma.Decimal;
+        ultima_visita: Date | null;
+      }>
+    >`
+      WITH base AS (
+        SELECT
+          c.id,
+          c.nome,
+          os.id as os_id,
+          os.entregue_em as entregue_em,
+          os.total as total
+        FROM clientes c
+        LEFT JOIN ordens_servico os ON os.cliente_id = c.id
+          AND os.status = 'ENTREGUE'
+          AND os.entregue_em BETWEEN ${de} AND ${ate}
+          AND os.deleted_at IS NULL
+        WHERE c.deleted_at IS NULL
+      )
+      SELECT
+        id,
+        nome,
+        COUNT(DISTINCT os_id) AS total_os,
+        COALESCE(SUM(total), 0) AS receita_total,
+        MAX(entregue_em) AS ultima_visita
+      FROM base
+      GROUP BY id, nome
+      ORDER BY receita_total DESC
+      LIMIT 200;
+    `;
+
+    const inativos = rows.filter((r) => !r.ultima_visita || r.ultima_visita.getTime() < limiteInativo.getTime());
+
+    return {
+      data: {
+        ranking: rows.map((r) => ({
+          id: r.id,
+          nome: r.nome,
+          totalOs: Number(r.total_os),
+          receitaTotal: r.receita_total.toNumber(),
+          ultimaVisita: r.ultima_visita ? r.ultima_visita.toISOString() : null,
+        })),
+        inativos: inativos.map((r) => ({
+          id: r.id,
+          nome: r.nome,
+          ultimaVisita: r.ultima_visita ? r.ultima_visita.toISOString() : null,
+        })),
+      },
+    };
+  }
+
+  async historicoVeiculo(veiculoId: string) {
+    const veiculo = await this.prisma.veiculo.findFirst({
+      where: { id: veiculoId, deletedAt: null },
+      include: { cliente: true },
+    });
+    if (!veiculo) throw new NotFoundError('Veículo não encontrado');
+
+    const os = await this.prisma.ordemServico.findMany({
+      where: { veiculoId, deletedAt: null },
+      orderBy: { createdAt: 'desc' },
+      include: {
+        itens: true,
+        grupos: true,
+      },
+    });
+
+    return { data: { veiculo, os } };
+  }
+}

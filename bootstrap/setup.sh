@@ -2,7 +2,7 @@
 set -e
 
 echo ""
-echo "🔧 Bootstrap — oficina-saas monorepo"
+echo "🔧 Bootstrap — outro-saas-automotivo monorepo"
 echo "======================================"
 
 # Pastas

@@ -17,7 +17,7 @@ const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   LOG_LEVEL: z.string().default('info'),
 
-  HOST: z.string().default('0.0.0.0'),
+  HOST: z.string().default('127.0.0.1'),
   PORT: z.coerce.number().int().positive().default(3333),
   CORS_ORIGIN: z.string().default('http://localhost:5173'),
 
@@ -32,6 +32,20 @@ const EnvSchema = z.object({
   R2_SECRET_KEY: z.string().optional(),
   R2_BUCKET: z.string().optional(),
   R2_PUBLIC_URL: z.string().optional(),
+
+  // MOD-09 — Pesquisa Veículo
+  PLACA_API_URL: z.string().optional(),
+  PLACA_API_KEY: z.string().optional(),
+  TECDOC_API_KEY: z.string().optional(),
+
+  // MOD-10 — Diagnóstico IA
+  ANTHROPIC_API_KEY: z.string().min(1).optional(),
+
+  // MOD-11 — WhatsApp + Portal
+  WHATSAPP_PROVIDER: z.enum(['evolution', 'twilio']).optional(),
+  WHATSAPP_API_URL: z.string().optional(),
+  WHATSAPP_API_KEY: z.string().optional(),
+  JWT_PORTAL_SECRET: z.string().min(1).optional(),
 });
 
 export const env = EnvSchema.parse(process.env);

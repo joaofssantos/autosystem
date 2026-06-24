@@ -1,0 +1,171 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+
+import { authMiddleware, requirePermission, tenantMiddleware } from '../../middleware/tenant.middleware.js';
+import { EstoqueService } from './estoque.service.js';
+import {
+  AtualizarPedidoBodySchema,
+  AtualizarProdutoBodySchema,
+  CriarPedidoBodySchema,
+  CriarProdutoBodySchema,
+  ListarMovimentacoesQuerySchema,
+  ListarPedidosQuerySchema,
+  ListarProdutosQuerySchema,
+  RegistrarMovimentacaoBodySchema,
+} from './estoque.schema.js';
+
+const IdParamsSchema = z.object({ id: z.string().uuid() });
+
+export async function estoqueRoutes(app: FastifyInstance) {
+  app.get(
+    '/estoque/produtos',
+    { preHandler: [authMiddleware, tenantMiddleware, requirePermission('estoque:read')] },
+    async (req) => {
+      const query = ListarProdutosQuerySchema.parse(req.query);
+      const service = new EstoqueService(req.prisma!);
+      return service.listarProdutos(query);
+    },
+  );
+
+  app.get(
+    '/estoque/produtos/alertas',
+    { preHandler: [authMiddleware, tenantMiddleware, requirePermission('estoque:read')] },
+    async (req) => {
+      const service = new EstoqueService(req.prisma!);
+      return service.listarAlertas();
+    },
+  );
+
+  app.post(
+    '/estoque/produtos',
+    { preHandler: [authMiddleware, tenantMiddleware, requirePermission('estoque:write')] },
+    async (req) => {
+      const body = CriarProdutoBodySchema.parse(req.body);
+      const service = new EstoqueService(req.prisma!);
+      return service.criarProduto(body, req.user!.id);
+    },
+  );
+
+  app.get(
+    '/estoque/produtos/:id',
+    { preHandler: [authMiddleware, tenantMiddleware, requirePermission('estoque:read')] },
+    async (req) => {
+      const params = IdParamsSchema.parse(req.params);
+      const service = new EstoqueService(req.prisma!);
+      return service.buscarProduto(params.id);
+    },
+  );
+
+  app.put(
+    '/estoque/produtos/:id',
+    { preHandler: [authMiddleware, tenantMiddleware, requirePermission('estoque:write')] },
+    async (req) => {
+      const params = IdParamsSchema.parse(req.params);
+      const body = AtualizarProdutoBodySchema.parse(req.body);
+      const service = new EstoqueService(req.prisma!);
+      return service.atualizarProduto(params.id, body, req.user!.id);
+    },
+  );
+
+  app.delete(
+    '/estoque/produtos/:id',
+    { preHandler: [authMiddleware, tenantMiddleware, requirePermission('estoque:delete')] },
+    async (req) => {
+      const params = IdParamsSchema.parse(req.params);
+      const service = new EstoqueService(req.prisma!);
+      return service.inativarProduto(params.id, req.user!.id);
+    },
+  );
+
+  app.get(
+    '/estoque/movimentacoes',
+    { preHandler: [authMiddleware, tenantMiddleware, requirePermission('estoque:read')] },
+    async (req) => {
+      const query = ListarMovimentacoesQuerySchema.parse(req.query);
+      const service = new EstoqueService(req.prisma!);
+      return service.listarMovimentacoes(query);
+    },
+  );
+
+  app.post(
+    '/estoque/movimentacoes',
+    { preHandler: [authMiddleware, tenantMiddleware, requirePermission('estoque:write')] },
+    async (req) => {
+      const body = RegistrarMovimentacaoBodySchema.parse(req.body);
+      const service = new EstoqueService(req.prisma!);
+      return service.registrarMovimentacao(body, req.user!.id);
+    },
+  );
+
+  app.get(
+    '/estoque/pedidos',
+    { preHandler: [authMiddleware, tenantMiddleware, requirePermission('estoque:read')] },
+    async (req) => {
+      const query = ListarPedidosQuerySchema.parse(req.query);
+      const service = new EstoqueService(req.prisma!);
+      return service.listarPedidos(query);
+    },
+  );
+
+  app.post(
+    '/estoque/pedidos',
+    { preHandler: [authMiddleware, tenantMiddleware, requirePermission('estoque:write')] },
+    async (req) => {
+      const body = CriarPedidoBodySchema.parse(req.body);
+      const service = new EstoqueService(req.prisma!);
+      return service.criarPedido(body, req.user!.id);
+    },
+  );
+
+  app.get(
+    '/estoque/pedidos/:id',
+    { preHandler: [authMiddleware, tenantMiddleware, requirePermission('estoque:read')] },
+    async (req) => {
+      const params = IdParamsSchema.parse(req.params);
+      const service = new EstoqueService(req.prisma!);
+      return service.buscarPedido(params.id);
+    },
+  );
+
+  app.put(
+    '/estoque/pedidos/:id',
+    { preHandler: [authMiddleware, tenantMiddleware, requirePermission('estoque:write')] },
+    async (req) => {
+      const params = IdParamsSchema.parse(req.params);
+      const body = AtualizarPedidoBodySchema.parse(req.body);
+      const service = new EstoqueService(req.prisma!);
+      return service.atualizarPedido(params.id, body);
+    },
+  );
+
+  app.post(
+    '/estoque/pedidos/:id/enviar',
+    { preHandler: [authMiddleware, tenantMiddleware, requirePermission('estoque:write')] },
+    async (req) => {
+      const params = IdParamsSchema.parse(req.params);
+      const service = new EstoqueService(req.prisma!);
+      return service.enviarPedido(params.id, req.user!.id);
+    },
+  );
+
+  app.post(
+    '/estoque/pedidos/:id/receber',
+    { preHandler: [authMiddleware, tenantMiddleware, requirePermission('estoque:write')] },
+    async (req) => {
+      const params = IdParamsSchema.parse(req.params);
+      const service = new EstoqueService(req.prisma!);
+      return service.receberPedido(params.id, req.user!.id);
+    },
+  );
+
+  app.post(
+    '/estoque/pedidos/:id/cancelar',
+    { preHandler: [authMiddleware, tenantMiddleware, requirePermission('estoque:write')] },
+    async (req) => {
+      const params = IdParamsSchema.parse(req.params);
+      const service = new EstoqueService(req.prisma!);
+      return service.cancelarPedido(params.id, req.user!.id);
+    },
+  );
+}
+

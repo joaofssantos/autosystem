@@ -1,0 +1,128 @@
+import type { PrismaClient } from '@prisma/client';
+
+import { BusinessRuleError, NotFoundError } from '../../lib/errors.js';
+import { env } from '../../lib/env.js';
+import { signJwt } from './portal.jwt.js';
+import { OsService } from '../os/os.service.js';
+import { NotificacaoService, buscarUsuariosPorRoles } from '../notificacoes/notificacoes.service.js';
+
+function normalizePhone(input: string): string {
+  return input.replace(/[^\d+]/g, '');
+}
+
+function generateOtp(): string {
+  return String(Math.floor(100000 + Math.random() * 900000));
+}
+
+export class PortalService {
+  constructor(private prisma: PrismaClient) {}
+
+  async solicitarOtp(telefone: string, tenantSchema: string) {
+    const tel = normalizePhone(telefone);
+    const otp = generateOtp();
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+
+    await this.prisma.portalOtp.create({
+      data: { telefone: tel, otp, expiresAt, usado: false },
+    });
+
+    const { whatsappQueue } = await import('../../jobs/whatsapp.job.js');
+    await whatsappQueue.add('enviar', {
+      tenantSchema,
+      para: tel,
+      mensagem: `Seu código de acesso é: ${otp} (válido por 10 minutos)`,
+      tipo: 'texto',
+      interacaoTipo: 'MANUAL',
+    });
+
+    return { data: { ok: true } };
+  }
+
+  async verificarOtp(telefone: string, otp: string, tenantSchema: string) {
+    const tel = normalizePhone(telefone);
+
+    const record = await this.prisma.portalOtp.findFirst({
+      where: { telefone: tel, otp, usado: false, expiresAt: { gt: new Date() } },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (!record) throw new BusinessRuleError('OTP inválido ou expirado');
+
+    await this.prisma.portalOtp.update({ where: { id: record.id }, data: { usado: true } });
+
+    const cliente = await this.prisma.cliente.findFirst({
+      where: {
+        deletedAt: null,
+        ativo: true,
+        OR: [{ whatsapp: tel }, { telefone: tel }],
+      },
+      select: { id: true, whatsapp: true, telefone: true },
+    });
+    if (!cliente) throw new NotFoundError('Cliente não encontrado para este telefone');
+
+    if (!env.JWT_PORTAL_SECRET) throw new BusinessRuleError('JWT_PORTAL_SECRET não configurado');
+
+    const token = signJwt({ tenantSchema, clienteId: cliente.id, telefone: tel }, env.JWT_PORTAL_SECRET, 60 * 60 * 24);
+    return { data: { token } };
+  }
+
+  async listarOs(clienteId: string) {
+    const os = await this.prisma.ordemServico.findMany({
+      where: { clienteId, deletedAt: null },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        numero: true,
+        status: true,
+        createdAt: true,
+        veiculo: { select: { placa: true, marca: true, modelo: true } },
+      },
+    });
+    return { data: os };
+  }
+
+  async buscarOs(osId: string, clienteId: string) {
+    const os = await this.prisma.ordemServico.findFirst({
+      where: { id: osId, clienteId, deletedAt: null },
+      select: {
+        id: true,
+        numero: true,
+        status: true,
+        createdAt: true,
+        veiculo: { select: { placa: true, marca: true, modelo: true } },
+        itens: { select: { descricao: true, tipo: true, fornecidoPeloCliente: true } },
+      },
+    });
+    if (!os) throw new NotFoundError('OS não encontrada');
+    return { data: os };
+  }
+
+  async aprovarOrcamento(osId: string, clienteId: string) {
+    const os = await this.prisma.ordemServico.findFirst({
+      where: { id: osId, clienteId, deletedAt: null },
+      include: { cliente: { select: { nome: true } } },
+    });
+    if (!os) throw new NotFoundError('OS não encontrada');
+    if (os.status !== 'AGUARDANDO_APROVACAO') {
+      throw new BusinessRuleError('OS não está aguardando aprovação');
+    }
+
+    const osService = new OsService(this.prisma);
+    await osService.transitarStatus(osId, { novoStatus: 'APROVADA' }, clienteId);
+
+    const destinatarios = await buscarUsuariosPorRoles(this.prisma, ['OWNER', 'MANAGER', 'RECEPTIONIST']);
+    const notif = new NotificacaoService(this.prisma);
+    await Promise.all(
+      destinatarios.map((usuarioId) =>
+        notif.criar({
+          usuarioId,
+          tipo: 'ORCAMENTO_APROVADO',
+          titulo: 'Orçamento aprovado pelo cliente',
+          mensagem: `OS #${os.numero} — ${os.cliente.nome}`,
+          link: `/os/${os.id}`,
+        }),
+      ),
+    );
+
+    return { data: { ok: true }, message: 'Orçamento aprovado' };
+  }
+}
