@@ -30,3 +30,9 @@ Thumbs.db
 
 # Prisma
 prisma/migrations/
+
+# Playwright (artefatos gerados a cada execução local do e2e)
+apps/web/test-results/
+apps/web/playwright-report/
+apps/web/blob-report/
+apps/web/playwright/.cache/

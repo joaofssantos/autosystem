@@ -40,6 +40,15 @@ export async function estoqueRoutes(app: FastifyInstance) {
     '/estoque/produtos',
     { preHandler: [authMiddleware, tenantMiddleware, requirePermission('estoque:write')] },
     async (req) => {
+      // BUG-005: `estoque` nunca é aceito na criação — estoque só muda via MovimentacaoEstoque
+      // (ver specs/modules/03-estoque/spec-completo.md). O schema já não declara o campo, então
+      // o Zod o descarta silenciosamente; aqui apenas avisamos no log quando o client o envia.
+      if (req.body && typeof req.body === 'object' && 'estoque' in (req.body as Record<string, unknown>)) {
+        req.log.warn(
+          { body: req.body },
+          'POST /estoque/produtos: campo "estoque" enviado no payload foi ignorado — produto é sempre criado com estoque=0; use POST /estoque/movimentacoes (tipo ENTRADA) para dar entrada inicial.',
+        );
+      }
       const body = CriarProdutoBodySchema.parse(req.body);
       const service = new EstoqueService(req.prisma!);
       return service.criarProduto(body, req.user!.id);

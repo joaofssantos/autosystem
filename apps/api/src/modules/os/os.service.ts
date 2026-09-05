@@ -284,7 +284,12 @@ export class OsService {
         // SNAPSHOT obrigatório
         precoUnitario = produto.precoVenda;
       } else {
-        if (!data.tipoServicoId) throw new BusinessRuleError('MAO_OBRA requer tipoServicoId');
+        // BUG-003 (decisão: manter tipoServicoId obrigatório — ver specs/modules/05-os/spec-completo.md)
+        if (!data.tipoServicoId) {
+          throw new BusinessRuleError(
+            'Item do tipo MAO_OBRA requer tipoServicoId. Consulte GET /api/v1/servicos para listar os tipos de serviço cadastrados, ou cadastre um novo tipo em POST /api/v1/servicos antes de adicionar este item.',
+          );
+        }
       }
 
       const quantidade = toDecimal(data.quantidade);
