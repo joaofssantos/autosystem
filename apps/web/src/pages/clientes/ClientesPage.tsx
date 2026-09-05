@@ -67,10 +67,23 @@ export function ClientesPage() {
         sortable: false,
         renderCell: (p: GridRenderCellParams<Row>) => (
           <Stack direction="row" spacing={0.5}>
-            <IconButton size="small" component={Link} to={`/clientes/${p.row.id}/editar`}>
+            <IconButton
+              size="small"
+              component={Link}
+              to={`/clientes/${p.row.id}/editar`}
+              onClick={(e) => e.stopPropagation()}
+            >
               <Edit fontSize="small" />
             </IconButton>
-            <IconButton aria-label="Excluir" size="small" color="error" onClick={() => setConfirmId(p.row.id)}>
+            <IconButton
+              aria-label="Excluir"
+              size="small"
+              color="error"
+              onClick={(e) => {
+                e.stopPropagation();
+                setConfirmId(p.row.id);
+              }}
+            >
               <Delete fontSize="small" />
             </IconButton>
           </Stack>
@@ -104,7 +117,13 @@ export function ClientesPage() {
             <option value="PF">PF</option>
             <option value="PJ">PJ</option>
           </TextField>
-          <Button startIcon={<Add />} variant="contained" component={Link} to="/clientes/novo">
+          <Button
+            data-testid="btn-novo-cliente"
+            startIcon={<Add />}
+            variant="contained"
+            component={Link}
+            to="/clientes/novo"
+          >
             Novo Cliente
           </Button>
         </Stack>

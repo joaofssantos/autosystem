@@ -109,7 +109,18 @@ export function ClienteFormPage() {
           )}
         />
 
-        <Controller control={form.control} name="nome" render={({ field }) => <TextField label="Nome*" {...field} />} />
+        <Controller
+          control={form.control}
+          name="nome"
+          render={({ field }) => (
+            <TextField
+              label="Nome*"
+              {...field}
+              error={Boolean(form.formState.errors.nome)}
+              helperText={form.formState.errors.nome?.message}
+            />
+          )}
+        />
         <Controller control={form.control} name="documento" render={({ field }) => <TextField label="Documento" {...field} />} />
 
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>

@@ -25,12 +25,19 @@ export function OsDetalhePage() {
 
   const adicionarGrupo = useAdicionarGrupo();
 
+  // BUG: os hooks precisam ser chamados incondicionalmente, na mesma ordem, em todo render
+  // (Rules of Hooks). `os` era lido de `osQuery.data.data` DEPOIS de returns antecipados
+  // (loading/erro), então `useFichaTecnica` só era chamado quando os dados já tinham
+  // carregado — variando a quantidade de hooks entre renders e travando a página (React
+  // detecta a violação e aborta o render; sem error boundary, a tela fica presa no
+  // spinner de "Carregando..." do estado anterior). Lendo `os` com optional chaining ANTES
+  // dos returns antecipados garante que todo hook seja sempre chamado.
+  const os = osQuery.data?.data;
+  const fichaQuery = useFichaTecnica(fichaOpen ? os?.veiculo?.id ?? undefined : undefined);
+
   if (!osId) return <Alert severity="error">OS inválida.</Alert>;
   if (osQuery.isLoading) return <Alert severity="info">Carregando...</Alert>;
-  if (osQuery.isError || !osQuery.data) return <Alert severity="error">Erro ao carregar OS.</Alert>;
-
-  const os = osQuery.data.data;
-  const fichaQuery = useFichaTecnica(fichaOpen ? os.veiculo?.id ?? undefined : undefined);
+  if (osQuery.isError || !os) return <Alert severity="error">Erro ao carregar OS.</Alert>;
 
   return (
     <Box>

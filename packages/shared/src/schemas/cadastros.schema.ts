@@ -14,7 +14,10 @@ export const ClienteSchema = z.object({
       numero: z.string().optional(),
       bairro: z.string().optional(),
       cidade: z.string().optional(),
-      uf: z.string().length(2).optional(),
+      // .or(z.literal('')) — formulários (ex: ClienteFormPage) mandam a UF como string vazia por
+      // padrão quando o campo não é preenchido; sem isso, z.string().length(2) rejeita "" e o
+      // submit falha silenciosamente (o accordion de Endereço fica fechado, sem erro visível).
+      uf: z.string().length(2).optional().or(z.literal('')),
       cep: z.string().optional(),
     })
     .optional(),

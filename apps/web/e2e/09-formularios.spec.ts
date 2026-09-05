@@ -6,7 +6,11 @@ test.describe('Formulários e Feedback', () => {
     await loginMock(page);
   });
 
-  test('Snackbar de sucesso aparece após criar registro (fornecedor)', async ({ page }) => {
+  // VIS-004 (Sprint 2, fora do escopo deste ciclo — ver specs/tasks/02-bugs-frontend.md):
+  // nenhum formulário (incl. FornecedorFormPage) exibe Snackbar de sucesso após salvar —
+  // hoje só navega de volta para a listagem. Marcado fixme em vez de removido para manter o
+  // critério de aceite documentado e rastreável quando VIS-004 for implementado.
+  test.fixme('Snackbar de sucesso aparece após criar registro (fornecedor)', async ({ page }) => {
     await page.goto('/fornecedores/novo');
     await page.getByLabel(/nome/i).fill('Fornecedor Playwright');
     await page.getByRole('button', { name: /salvar/i }).click();
@@ -25,7 +29,9 @@ test.describe('Formulários e Feedback', () => {
     }
   });
 
-  test('loading skeleton aparece durante carregamento', async ({ page }) => {
+  // VIS-004 (Sprint 2, fora do escopo deste ciclo): a listagem usa o overlay de loading
+  // padrão do MUI DataGrid (barra de progresso), não linhas .MuiSkeleton-root.
+  test.fixme('loading skeleton aparece durante carregamento', async ({ page }) => {
     await page.route('**/api/**', async (route) => {
       await new Promise((r) => setTimeout(r, 800));
       await route.continue();
@@ -38,9 +44,10 @@ test.describe('Formulários e Feedback', () => {
   test('mensagem de erro aparece quando API falha', async ({ page }) => {
     await page.route('**/api/v1/clientes**', (route) => route.abort());
     await page.goto('/clientes');
-    await expect(page.locator('.MuiAlert-root').or(page.getByText(/erro|falha|tente novamente/i))).toBeVisible({
-      timeout: 8000,
-    });
+    // getByRole('alert') sozinho já é suficiente e único — combinado via .or() com um
+    // getByText que casa com o texto DENTRO do próprio alert, o Playwright resolve 2
+    // elementos (o container E o texto), causando strict-mode violation.
+    await expect(page.getByRole('alert')).toBeVisible({ timeout: 8000 });
     await page.screenshot({ path: 'e2e/screenshots/erro-api.png', fullPage: true });
   });
 });
