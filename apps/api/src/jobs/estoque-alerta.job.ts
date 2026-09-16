@@ -1,6 +1,8 @@
 import { Queue, Worker } from 'bullmq';
+import type { Prisma, PrismaClient } from '@prisma/client';
 import { redis } from '../lib/redis.js';
 import { getPrismaClient } from '../lib/prisma-tenant.js';
+import { NotificacaoService, buscarUsuariosPorRoles } from '../modules/notificacoes/notificacoes.service.js';
 
 type EstoqueAlertaJobData = {
   tenantSchema: string;
@@ -9,6 +11,39 @@ type EstoqueAlertaJobData = {
 export const estoqueAlertaQueue = new Queue<EstoqueAlertaJobData>('estoque-alerta', {
   connection: redis,
 });
+
+export async function processarEstoqueAlertas(
+  prisma: PrismaClient | Prisma.TransactionClient,
+  tenantSchema: string,
+) {
+  const produtos = await prisma.produto.findMany({
+    where: { deletedAt: null, ativo: true },
+    select: { id: true, nome: true, unidade: true, estoque: true, estoqueMinimo: true },
+  });
+
+  const alertas = produtos.filter((p) => p.estoque.lte(p.estoqueMinimo));
+  const destinatarios = await buscarUsuariosPorRoles(prisma, ['OWNER', 'MANAGER']);
+  const notificacoes = new NotificacaoService(prisma);
+
+  for (const alerta of alertas) {
+    for (const usuarioId of destinatarios) {
+      await notificacoes.criar({
+        usuarioId,
+        tipo: 'ESTOQUE_CRITICO',
+        titulo: 'Estoque crítico',
+        mensagem: `${alerta.nome} — ${alerta.estoque.toString()} ${alerta.unidade} restantes (mínimo ${alerta.estoqueMinimo.toString()})`,
+        link: `/estoque/produtos/${alerta.id}`,
+      });
+    }
+
+    // eslint-disable-next-line no-console
+    console.log(
+      `[estoque-alerta] tenant=${tenantSchema} produto=${alerta.nome} estoque=${alerta.estoque.toString()} min=${alerta.estoqueMinimo.toString()} ${alerta.unidade}`,
+    );
+  }
+
+  return { alertas: alertas.length, notificacoes: alertas.length * destinatarios.length };
+}
 
 export async function registerEstoqueAlertaJob() {
   const tenantSchema = process.env.DEV_TENANT_SCHEMA ?? process.env.DATABASE_SCHEMA ?? 'oficina_dev';
@@ -26,20 +61,8 @@ export async function registerEstoqueAlertaJob() {
     'estoque-alerta',
     async (job) => {
       const prisma = getPrismaClient(job.data.tenantSchema);
-      const produtos = await prisma.produto.findMany({
-        where: { deletedAt: null, ativo: true },
-        select: { id: true, nome: true, unidade: true, estoque: true, estoqueMinimo: true },
-      });
-
-      const alertas = produtos.filter((p) => p.estoque.lte(p.estoqueMinimo));
-      for (const a of alertas) {
-        // eslint-disable-next-line no-console
-        console.log(
-          `[estoque-alerta] tenant=${job.data.tenantSchema} produto=${a.nome} estoque=${a.estoque.toString()} min=${a.estoqueMinimo.toString()} ${a.unidade}`,
-        );
-      }
+      await processarEstoqueAlertas(prisma, job.data.tenantSchema);
     },
     { connection: redis },
   );
 }
-

@@ -42,7 +42,7 @@ export class RelatoriosService {
         LEFT JOIN comissoes c ON c.funcionario_id = f.id
           AND c.created_at BETWEEN ${de} AND ${ate}
         WHERE f.deleted_at IS NULL
-          AND (${funcionarioId}::uuid IS NULL OR f.id = ${funcionarioId}::uuid)
+          AND (${funcionarioId}::text IS NULL OR f.id = ${funcionarioId}::text)
       )
       SELECT
         id,
