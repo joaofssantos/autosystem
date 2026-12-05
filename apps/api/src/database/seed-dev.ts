@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { getPrismaClient } from '../lib/prisma-tenant.js';
+import { seedFinanceiroPadrao } from '../modules/financeiro/financeiro.seed.js';
 
 // INFRA-007 — Seed de Dados de Desenvolvimento
 //
@@ -234,6 +235,10 @@ async function seedDev() {
   }
   await prisma.vaga.update({ where: { id: VAGA_ELEVADOR.id }, data: { status: 'OCUPADA' } });
   console.log('[seed-dev] patio: 1 vaga ocupada (V01), 2 livres (V02, V03)');
+
+  // --- Financeiro: contas e formas de pagamento padrão (idempotente) ---
+  const fin = await seedFinanceiroPadrao(prisma, 'seed-dev');
+  console.log(`[seed-dev] financeiro: ${fin.contas} contas, ${fin.formas} formas de pagamento (${fin.formasCriadas} novas)`);
 
   console.log('[seed-dev] concluído com sucesso.');
 }
