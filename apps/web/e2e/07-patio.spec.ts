@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { SHOTS } from './helpers/shots';
 import { loginMock } from './helpers/auth';
 
 test.describe('Pátio', () => {
@@ -9,7 +10,7 @@ test.describe('Pátio', () => {
   test('painel do pátio exibe vagas com cores corretas', async ({ page }) => {
     await page.goto('/patio');
     await page.waitForTimeout(2000);
-    await page.screenshot({ path: 'e2e/screenshots/patio-board.png', fullPage: true });
+    await page.screenshot({ path: `${SHOTS}/patio-board.png`, fullPage: true });
   });
 
   test('indicador de última atualização está visível', async ({ page }) => {

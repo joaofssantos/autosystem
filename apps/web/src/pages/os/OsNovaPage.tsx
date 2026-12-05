@@ -80,8 +80,12 @@ export function OsNovaPage() {
   const back = () => setStep((s) => Math.max(s - 1, 0));
 
   const submit = form.handleSubmit(async (values) => {
-    const res = await criar.mutateAsync(values);
-    navigate(`/os/${res.data.id}`);
+    try {
+      const res = await criar.mutateAsync(values);
+      navigate(`/os/${res.data.id}`);
+    } catch {
+      // O erro (ex.: 422 de cliente bloqueado) é exibido pelo Alert via criar.error.
+    }
   });
 
   return (

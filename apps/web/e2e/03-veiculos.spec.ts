@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { SHOTS } from './helpers/shots';
 import { loginMock } from './helpers/auth';
 
 test.describe('Veículos', () => {
@@ -9,7 +10,7 @@ test.describe('Veículos', () => {
   test('lista veículos com placa em destaque', async ({ page }) => {
     await page.goto('/veiculos');
     await expect(page.locator('.MuiDataGrid-root')).toBeVisible({ timeout: 10000 });
-    await page.screenshot({ path: 'e2e/screenshots/veiculos-lista.png', fullPage: true });
+    await page.screenshot({ path: `${SHOTS}/veiculos-lista.png`, fullPage: true });
   });
 
   // VIS-002: botão "Novo Veículo" tem data-testid e navega para /veiculos/novo.

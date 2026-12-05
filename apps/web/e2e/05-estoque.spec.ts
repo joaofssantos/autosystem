@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { SHOTS } from './helpers/shots';
 import { loginMock } from './helpers/auth';
 
 test.describe('Estoque', () => {
@@ -9,7 +10,7 @@ test.describe('Estoque', () => {
   test('exibe badge de alerta em produtos abaixo do mínimo', async ({ page }) => {
     await page.goto('/estoque');
     await page.waitForSelector('.MuiDataGrid-root');
-    await page.screenshot({ path: 'e2e/screenshots/estoque-alertas.png', fullPage: true });
+    await page.screenshot({ path: `${SHOTS}/estoque-alertas.png`, fullPage: true });
   });
 
   test('filtro "apenas alertas" funciona', async ({ page }) => {
@@ -21,7 +22,7 @@ test.describe('Estoque', () => {
     if (await filtroAlerta.isVisible().catch(() => false)) {
       await filtroAlerta.click();
       await page.waitForTimeout(300);
-      await page.screenshot({ path: 'e2e/screenshots/estoque-apenas-alertas.png', fullPage: true });
+      await page.screenshot({ path: `${SHOTS}/estoque-apenas-alertas.png`, fullPage: true });
     }
   });
 

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { SHOTS } from './helpers/shots';
 import { loginMock } from './helpers/auth';
 
 const VIEWPORTS: Record<string, { width: number; height: number }> = {
@@ -14,7 +15,7 @@ test.describe('Responsividade', () => {
       await loginMock(page);
       await page.goto('/dashboard');
       await page.waitForTimeout(1500);
-      await page.screenshot({ path: `e2e/screenshots/responsivo-dashboard-${device}.png`, fullPage: true });
+      await page.screenshot({ path: `${SHOTS}/responsivo-dashboard-${device}.png`, fullPage: true });
       const bodyWidth = await page.evaluate(() => document.body.scrollWidth);
       expect(bodyWidth).toBeLessThanOrEqual(viewport.width + 20);
     });
@@ -24,7 +25,7 @@ test.describe('Responsividade', () => {
       await loginMock(page);
       await page.goto('/os');
       await page.waitForTimeout(1500);
-      await page.screenshot({ path: `e2e/screenshots/responsivo-os-${device}.png`, fullPage: true });
+      await page.screenshot({ path: `${SHOTS}/responsivo-os-${device}.png`, fullPage: true });
     });
 
     test(`formulário de cliente renderiza em ${device}`, async ({ page }) => {
@@ -32,7 +33,7 @@ test.describe('Responsividade', () => {
       await loginMock(page);
       await page.goto('/clientes/novo');
       await page.waitForTimeout(1000);
-      await page.screenshot({ path: `e2e/screenshots/responsivo-form-${device}.png`, fullPage: true });
+      await page.screenshot({ path: `${SHOTS}/responsivo-form-${device}.png`, fullPage: true });
     });
   }
 });

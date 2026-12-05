@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { SHOTS } from './helpers/shots';
 import { loginMock } from './helpers/auth';
 
 test.describe('Ordem de Serviço', () => {
@@ -9,7 +10,7 @@ test.describe('Ordem de Serviço', () => {
   test('lista OS com filtro por status', async ({ page }) => {
     await page.goto('/os');
     await expect(page.locator('.MuiDataGrid-root')).toBeVisible({ timeout: 10000 });
-    await page.screenshot({ path: 'e2e/screenshots/os-lista.png', fullPage: true });
+    await page.screenshot({ path: `${SHOTS}/os-lista.png`, fullPage: true });
   });
 
   test('wizard de nova OS — etapa 1 exige cliente', async ({ page }) => {
@@ -22,7 +23,7 @@ test.describe('Ordem de Serviço', () => {
 
   test('wizard de nova OS — navega pelas 3 etapas (quando possível)', async ({ page }) => {
     await page.goto('/os/nova');
-    await page.screenshot({ path: 'e2e/screenshots/os-wizard-etapa1.png', fullPage: true });
+    await page.screenshot({ path: `${SHOTS}/os-wizard-etapa1.png`, fullPage: true });
 
     const clienteSearch = page.getByPlaceholder(/buscar cliente/i).or(page.getByLabel(/cliente/i));
     await clienteSearch.fill('Maria');
@@ -32,13 +33,13 @@ test.describe('Ordem de Serviço', () => {
     if (await primeiraOpcao.isVisible().catch(() => false)) {
       await primeiraOpcao.click();
       await page.getByRole('button', { name: /próximo|avançar/i }).click();
-      await page.screenshot({ path: 'e2e/screenshots/os-wizard-etapa2.png', fullPage: true });
+      await page.screenshot({ path: `${SHOTS}/os-wizard-etapa2.png`, fullPage: true });
 
       const veiculoCard = page.locator('[data-testid=\"veiculo-card\"]').first();
       if (await veiculoCard.isVisible().catch(() => false)) {
         await veiculoCard.click();
         await page.getByRole('button', { name: /próximo|avançar/i }).click();
-        await page.screenshot({ path: 'e2e/screenshots/os-wizard-etapa3.png', fullPage: true });
+        await page.screenshot({ path: `${SHOTS}/os-wizard-etapa3.png`, fullPage: true });
       }
     }
   });
@@ -55,10 +56,10 @@ test.describe('Ordem de Serviço', () => {
     // várias células "OS-XXXX" da própria listagem.
     await expect(page.getByRole('button', { name: /adicionar item/i })).toBeVisible({ timeout: 10000 });
 
-    await expect(page.getByText(/OS-\d+/).first()).toBeVisible();
+    await expect(page.getByText(/OS-[A-Z0-9-]+/).first()).toBeVisible();
     await expect(page.getByText(/ABERTA|EM_EXECUCAO|PRONTA|ENTREGUE|CANCELADA/i).first()).toBeVisible();
 
-    await page.screenshot({ path: 'e2e/screenshots/os-detalhe.png', fullPage: true });
+    await page.screenshot({ path: `${SHOTS}/os-detalhe.png`, fullPage: true });
   });
 
   test('adicionar item abre dialog com toggle PEÇA/MÃO DE OBRA', async ({ page }) => {
@@ -72,7 +73,7 @@ test.describe('Ordem de Serviço', () => {
       await btnAddItem.click();
       await expect(page.getByRole('dialog')).toBeVisible();
       await expect(page.getByText(/peça|mão de obra/i)).toBeVisible();
-      await page.screenshot({ path: 'e2e/screenshots/os-add-item-dialog.png', fullPage: true });
+      await page.screenshot({ path: `${SHOTS}/os-add-item-dialog.png`, fullPage: true });
     }
   });
 
@@ -83,7 +84,7 @@ test.describe('Ordem de Serviço', () => {
     await page.waitForURL(/\/os\/.+/);
 
     await expect(page.getByText(/total peças|total mão de obra|total/i)).toBeVisible();
-    await page.screenshot({ path: 'e2e/screenshots/os-resumo-financeiro.png', fullPage: true });
+    await page.screenshot({ path: `${SHOTS}/os-resumo-financeiro.png`, fullPage: true });
   });
 });
 

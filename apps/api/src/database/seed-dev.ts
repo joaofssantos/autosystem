@@ -22,6 +22,11 @@ const CLIENTE_BEATRIZ = { id: id('100000000003'), tipo: 'PF' as const, nome: 'Be
 const CLIENTE_VALE_VERDE = { id: id('100000000004'), tipo: 'PJ' as const, nome: 'Transportes Vale Verde Ltda', documento: '11.111.111/0001-11', telefone: '3433330001', email: 'contato@valeverde.exemplo.com' };
 const CLIENTE_RIO_CLARO = { id: id('100000000005'), tipo: 'PJ' as const, nome: 'Distribuidora Rio Claro ME', documento: '22.222.222/0001-22', telefone: '3433330002', email: 'contato@rioclaro.exemplo.com' };
 
+const FORNECEDORES = [
+  { id: id('700000000001'), nome: 'Auto Peças Triângulo Ltda', documento: '33.333.333/0001-33', email: 'vendas@trianguloautopecas.exemplo.com', telefone: '3433330003', contato: 'Marcos' },
+  { id: id('700000000002'), nome: 'Lubrificantes Cerrado ME', documento: '44.444.444/0001-44', email: 'comercial@cerradolub.exemplo.com', telefone: '3433330004', contato: 'Helena' },
+];
+
 const CLIENTES = [CLIENTE_ANA, CLIENTE_CARLOS, CLIENTE_BEATRIZ, CLIENTE_VALE_VERDE, CLIENTE_RIO_CLARO];
 
 const VEICULO_UNO = { id: id('200000000001'), clienteId: CLIENTE_ANA.id, placa: 'DEV0A01', marca: 'Fiat', modelo: 'Uno', ano: 2018, cor: 'Branco', km: 45000 };
@@ -91,6 +96,16 @@ async function seedDev() {
     });
   }
   console.log(`[seed-dev] clientes: ${CLIENTES.length}`);
+
+  // --- Fornecedores (2) ---
+  for (const f of FORNECEDORES) {
+    await prisma.fornecedor.upsert({
+      where: { id: f.id },
+      update: { nome: f.nome, documento: f.documento, email: f.email, telefone: f.telefone, contato: f.contato, ativo: true, deletedAt: null },
+      create: { ...f, createdBy: 'seed-dev' },
+    });
+  }
+  console.log(`[seed-dev] fornecedores: ${FORNECEDORES.length}`);
 
   // --- Veículos (3 — vinculados a clientes diferentes) ---
   for (const v of VEICULOS) {

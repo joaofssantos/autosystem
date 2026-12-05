@@ -404,7 +404,7 @@ export class FinanceiroService {
       if (!body.confirmarExcedente && totalLancado.add(valor).gt(totalOs)) {
         throw new BusinessRuleError(
           `O pagamento de ${brl(valor)} passa do saldo da OS (${brl(saldo.isNegative() ? ZERO : saldo)}). ` +
-            'Para lançar mesmo assim, envie confirmarExcedente: true.',
+            'Para lançar mesmo assim, confirme o excedente.',
         );
       }
 

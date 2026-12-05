@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { SHOTS } from './helpers/shots';
 import { loginMock } from './helpers/auth';
 
 test.describe('Formulários e Feedback', () => {
@@ -38,7 +39,7 @@ test.describe('Formulários e Feedback', () => {
     });
     await page.goto('/clientes');
     await expect(page.locator('.MuiSkeleton-root')).toBeVisible();
-    await page.screenshot({ path: 'e2e/screenshots/loading-skeleton.png', fullPage: true });
+    await page.screenshot({ path: `${SHOTS}/loading-skeleton.png`, fullPage: true });
   });
 
   test('mensagem de erro aparece quando API falha', async ({ page }) => {
@@ -47,8 +48,9 @@ test.describe('Formulários e Feedback', () => {
     // getByRole('alert') sozinho já é suficiente e único — combinado via .or() com um
     // getByText que casa com o texto DENTRO do próprio alert, o Playwright resolve 2
     // elementos (o container E o texto), causando strict-mode violation.
-    await expect(page.getByRole('alert')).toBeVisible({ timeout: 8000 });
-    await page.screenshot({ path: 'e2e/screenshots/erro-api.png', fullPage: true });
+    // A query só falha de vez após as tentativas automáticas do React Query (~7s de backoff), por isso o timeout folgado.
+    await expect(page.getByRole('alert')).toBeVisible({ timeout: 20000 });
+    await page.screenshot({ path: `${SHOTS}/erro-api.png`, fullPage: true });
   });
 });
 
