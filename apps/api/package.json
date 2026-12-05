@@ -17,6 +17,7 @@
     "db:seed": "tsx src/database/seed.ts",
     "db:seed:dev": "tsx src/database/seed-dev.ts",
     "db:backfill:custo-saidas-os": "tsx src/database/backfill-custo-saidas-os.ts",
+    "db:corrigir:total-desconto": "tsx src/database/corrigir-total-desconto.ts",
     "db:reset": "prisma migrate reset --force"
   },
   "dependencies": {
