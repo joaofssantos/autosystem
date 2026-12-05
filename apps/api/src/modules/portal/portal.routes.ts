@@ -48,7 +48,7 @@ export async function portalRoutes(app: FastifyInstance) {
     const params = OsParamsSchema.parse(req.params);
     const body = AprovarOrcamentoSchema.parse(req.body ?? {});
     const service = new PortalService(req.prisma!);
-    return service.aprovarOrcamento(params.id, req.user!.id, body.itensAprovados);
+    return service.aprovarOrcamento(params.id, req.user!.id, body.itensAprovados, body.itensExibidos);
   });
 }
 

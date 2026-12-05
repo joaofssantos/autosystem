@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LimiteDescontoPctSchema } from '@oficina/shared';
 
 export const AtualizarConfiguracaoBodySchema = z.object({
   nomeOficina: z.string().min(1).optional(),
@@ -25,6 +26,8 @@ export const AtualizarConfiguracaoBodySchema = z.object({
   msgLembreteRevisao: z.string().optional(),
   faturarSomenteComPagamento: z.boolean().optional(),
   itensNascemAprovados: z.boolean().optional(),
+  limiteDescontoPecas: LimiteDescontoPctSchema,
+  limiteDescontoServicos: LimiteDescontoPctSchema,
 });
 
 export const LogoBodySchema = z.object({

@@ -154,7 +154,7 @@ export class DashboardService {
           ? {
               deletedAt: null,
               status: { in: ['ABERTA', 'AGUARDANDO_APROVACAO', 'APROVADA', 'EM_EXECUCAO', 'AGUARDANDO_PECA', 'PRONTA'] as any },
-              itens: { some: { funcionario: { usuario: { clerkId: params.userId } } } },
+              itens: { some: { aprovado: true, funcionario: { usuario: { clerkId: params.userId } } } },
             }
           : { deletedAt: null },
       _count: { _all: true },

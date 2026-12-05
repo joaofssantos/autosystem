@@ -35,6 +35,9 @@ model Cliente {
   // Financeiro (j-20261205-b1): bloqueio opcional de nova OS quando o valor em atraso passa do limite.
   bloqueioInadimplencia Boolean @default(false) @map("bloqueio_inadimplencia")
   limiteInadimplencia   Decimal @default(0) @map("limite_inadimplencia")
+  // Limite de desconto em % (0–100); nulo = sem limite nesta fonte (W1-8).
+  limiteDescontoPecas    Decimal? @map("limite_desconto_pecas") @db.Decimal(5, 2)
+  limiteDescontoServicos Decimal? @map("limite_desconto_servicos") @db.Decimal(5, 2)
 
   veiculos     Veiculo[]
   ordensServico OrdemServico[]
@@ -703,6 +706,9 @@ model Usuario {
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
   deletedAt     DateTime? @map("deleted_at")
+  // Limite de desconto em % (0–100); nulo = sem limite nesta fonte (W1-8).
+  limiteDescontoPecas    Decimal? @map("limite_desconto_pecas") @db.Decimal(5, 2)
+  limiteDescontoServicos Decimal? @map("limite_desconto_servicos") @db.Decimal(5, 2)
 
   funcionario   Funcionario? @relation(fields: [funcionarioId], references: [id])
   notificacoes  Notificacao[]
@@ -748,6 +754,9 @@ model Configuracao {
   msgLembreteRevisao String? @map("msg_lembrete_revisao")
   faturarSomenteComPagamento Boolean @default(false) @map("faturar_somente_com_pagamento")
   itensNascemAprovados Boolean @default(true) @map("itens_nascem_aprovados")
+  // Limite de desconto em % (0–100); nulo = sem limite nesta fonte (W1-8).
+  limiteDescontoPecas    Decimal? @map("limite_desconto_pecas") @db.Decimal(5, 2)
+  limiteDescontoServicos Decimal? @map("limite_desconto_servicos") @db.Decimal(5, 2)
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
   updatedBy       String?  @map("updated_by")

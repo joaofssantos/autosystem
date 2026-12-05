@@ -59,5 +59,7 @@ export type AprovacaoItem = z.infer<typeof AprovacaoItemSchema>;
 /** Portal: sem a lista aprova todos; com a lista, os itens fora dela ficam reprovados. */
 export const AprovarOrcamentoSchema = z.object({
   itensAprovados: z.array(z.string().uuid()).min(1).optional(),
+  /** Itens que a tela do cliente mostrava: se o orçamento mudou desde então, 409 (recarregar). */
+  itensExibidos: z.array(z.string().uuid()).optional(),
 });
 export type AprovarOrcamento = z.infer<typeof AprovarOrcamentoSchema>;
