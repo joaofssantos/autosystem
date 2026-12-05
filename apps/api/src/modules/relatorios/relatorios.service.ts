@@ -51,7 +51,7 @@ export class RelatoriosService {
         LEFT JOIN comissoes c ON c.funcionario_id = f.id
           AND c.created_at BETWEEN ${de} AND ${ate}
         WHERE f.deleted_at IS NULL
-          AND (${funcionarioId}::uuid IS NULL OR f.id = ${funcionarioId}::uuid)
+          AND (${funcionarioId}::text IS NULL OR f.id = ${funcionarioId}::text)
       )
       SELECT
         id,
@@ -242,7 +242,7 @@ export class RelatoriosService {
           AND m.tipo = 'SAIDA'
           AND m.created_at BETWEEN ${de} AND ${ate}
         WHERE p.deleted_at IS NULL AND p.ativo = true
-          AND (${categoria}::text IS NULL OR p.categoria = ${categoria}::text)
+          AND (${categoria}::text IS NULL OR p.categoria::text = ${categoria}::text)
         GROUP BY p.id, p.nome, p.categoria, p.estoque
       )
       SELECT * FROM giro
