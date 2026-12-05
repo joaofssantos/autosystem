@@ -1,4 +1,4 @@
-import { Delete, ExpandMore } from '@mui/icons-material';
+import { Check, Delete, ExpandMore, ThumbDownOffAlt } from '@mui/icons-material';
 import {
   Accordion,
   AccordionDetails,
@@ -13,7 +13,7 @@ import {
 } from '@mui/material';
 
 import type { OsDetalhe, OsGrupoRow, OsItemRow } from '../../../services/os.service.js';
-import { useDeletarGrupo, useDeletarItem } from '../../../hooks/useOs.js';
+import { useAlternarAprovacaoItem, useDeletarGrupo, useDeletarItem } from '../../../hooks/useOs.js';
 
 function toNumber(v: string | number | null | undefined) {
   if (typeof v === 'number') return v;
@@ -26,23 +26,43 @@ function toNumber(v: string | number | null | undefined) {
 
 function ItemRow(props: { osId: string; item: OsItemRow }) {
   const deletarItem = useDeletarItem();
+  const alternar = useAlternarAprovacaoItem();
   const isCliente = props.item.fornecidoPeloCliente;
+  const aprovado = props.item.aprovado;
+  const riscado = aprovado ? 'none' : 'line-through';
+  const erro = (alternar.error as { response?: { data?: { error?: { message?: string } } } } | null)?.response?.data?.error
+    ?.message;
 
   return (
+    <Box data-testid={`os-item-${props.item.id}`}>
+    {alternar.isError ? <Alert severity="error">{erro ?? 'Erro ao alterar a aprovação do item.'}</Alert> : null}
     <Stack direction="row" spacing={1.5} alignItems="center" sx={{ py: 1 }}>
-      <Box sx={{ flex: 1 }}>
+      <Box sx={{ flex: 1, color: aprovado ? 'inherit' : 'text.disabled' }}>
         <Stack direction="row" spacing={1} alignItems="center">
-          <Typography fontWeight={700} sx={{ fontStyle: isCliente ? 'italic' : 'normal' }}>
+          <Typography fontWeight={700} sx={{ fontStyle: isCliente ? 'italic' : 'normal', textDecoration: riscado }}>
             {props.item.descricao}
           </Typography>
           {isCliente ? <Chip size="small" label="Fornecido pelo cliente" variant="outlined" /> : null}
           <Chip size="small" label={props.item.tipo} variant="outlined" />
+          {aprovado ? null : <Chip size="small" color="warning" label="Reprovado" />}
         </Stack>
         <Typography variant="caption" color="text.secondary">
           Qtd {toNumber(props.item.quantidade)} · Unit R$ {toNumber(props.item.precoUnitario).toFixed(2)} · Desc {toNumber(props.item.desconto) * 100}%
         </Typography>
       </Box>
-      <Typography fontWeight={900}>R$ {toNumber(props.item.total).toFixed(2)}</Typography>
+      <Typography fontWeight={900} sx={{ textDecoration: riscado, color: aprovado ? 'inherit' : 'text.disabled' }}>
+        R$ {toNumber(props.item.total).toFixed(2)}
+      </Typography>
+      <Button
+        size="small"
+        color={aprovado ? 'warning' : 'success'}
+        variant="outlined"
+        startIcon={aprovado ? <ThumbDownOffAlt fontSize="small" /> : <Check fontSize="small" />}
+        disabled={alternar.isPending}
+        onClick={() => alternar.mutate({ osId: props.osId, itemId: props.item.id, aprovado: !aprovado })}
+      >
+        {aprovado ? 'Reprovar' : 'Aprovar'}
+      </Button>
       <Button
         size="small"
         color="error"
@@ -57,6 +77,7 @@ function ItemRow(props: { osId: string; item: OsItemRow }) {
         Remover
       </Button>
     </Stack>
+    </Box>
   );
 }
 
@@ -110,7 +131,7 @@ export function OsGrupoAccordion(props: { os: OsDetalhe }) {
       {itensSemGrupo.length ? (
         <GrupoSection
           osId={props.os.id}
-          grupo={{ id: 'sem-grupo', ordemServicoId: props.os.id, nome: 'Itens', ordem: -1, subtotal: itensSemGrupo.reduce((s, i) => s + toNumber(i.total), 0) }}
+          grupo={{ id: 'sem-grupo', ordemServicoId: props.os.id, nome: 'Itens', ordem: -1, subtotal: itensSemGrupo.reduce((s, i) => s + (i.aprovado ? toNumber(i.total) : 0), 0) }}
           itens={itensSemGrupo}
         />
       ) : null}

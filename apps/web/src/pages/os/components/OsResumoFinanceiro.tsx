@@ -62,7 +62,9 @@ export function OsResumoFinanceiro(props: { os: OsDetalhe }) {
             <Typography variant="body2" color="text.secondary">
               Total
             </Typography>
-            <Typography fontWeight={900}>R$ {total.toFixed(2)}</Typography>
+            <Typography fontWeight={900} data-testid="os-resumo-total">
+              R$ {total.toFixed(2)}
+            </Typography>
           </Stack>
         </Stack>
 
