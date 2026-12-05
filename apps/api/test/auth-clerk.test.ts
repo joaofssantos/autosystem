@@ -52,6 +52,7 @@ describe('authMiddleware com token do Clerk', () => {
       tenantSchema: 'oficina_teste',
       tenantId: 't1',
       email: 'a@b.test',
+      verificado: true,
     });
   });
 

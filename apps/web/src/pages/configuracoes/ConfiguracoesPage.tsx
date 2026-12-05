@@ -23,6 +23,7 @@ import { FinanceiroConfigPanel } from './components/FinanceiroConfigPanel.js';
 import { useCan } from '../../lib/permissions.js';
 import { IntegracaoStatus } from './components/IntegracaoStatus.js';
 import { LogoUploader } from './components/LogoUploader.js';
+import { LimitesDescontoSection } from './components/LimitesDescontoSection.js';
 import { TemplateEditor } from './components/TemplateEditor.js';
 
 const ConfigSchema = z.object({
@@ -60,6 +61,7 @@ function TabPanel(props: { value: TabKey; tab: TabKey; children: React.ReactNode
 export function ConfiguracoesPage() {
   const q = useConfiguracao();
   const canFinanceiro = useCan('financeiro:read');
+  const canConfig = useCan('config:write');
   const salvar = useAtualizarConfig();
   const testar = useTestarWhatsapp();
 
@@ -210,6 +212,12 @@ export function ConfiguracoesPage() {
             }
             label="Itens nascem aprovados (desligado: item novo na OS começa reprovado, fora do total, até ser aprovado)"
           />
+          {canConfig ? (
+            <>
+              <Divider />
+              <LimitesDescontoSection />
+            </>
+          ) : null}
         </Stack>
       </TabPanel>
 

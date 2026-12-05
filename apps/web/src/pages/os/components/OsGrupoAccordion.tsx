@@ -14,6 +14,7 @@ import {
 
 import type { OsDetalhe, OsGrupoRow, OsItemRow } from '../../../services/os.service.js';
 import { useAlternarAprovacaoItem, useDeletarGrupo, useDeletarItem } from '../../../hooks/useOs.js';
+import { apiErrorMessage } from '../../../lib/errors.js';
 
 function toNumber(v: string | number | null | undefined) {
   if (typeof v === 'number') return v;
@@ -35,6 +36,7 @@ function ItemRow(props: { osId: string; item: OsItemRow }) {
 
   return (
     <Box data-testid={`os-item-${props.item.id}`}>
+    {deletarItem.isError ? <Alert severity="error">{apiErrorMessage(deletarItem.error, 'Erro ao remover o item.')}</Alert> : null}
     {alternar.isError ? <Alert severity="error">{erro ?? 'Erro ao alterar a aprovação do item.'}</Alert> : null}
     <Stack direction="row" spacing={1.5} alignItems="center" sx={{ py: 1 }}>
       <Box sx={{ flex: 1, color: aprovado ? 'inherit' : 'text.disabled' }}>
@@ -71,7 +73,7 @@ function ItemRow(props: { osId: string; item: OsItemRow }) {
         onClick={async () => {
           const ok = window.confirm('Remover item?');
           if (!ok) return;
-          await deletarItem.mutateAsync({ osId: props.osId, itemId: props.item.id });
+          deletarItem.mutate({ osId: props.osId, itemId: props.item.id });
         }}
       >
         Remover
@@ -100,7 +102,7 @@ function GrupoSection(props: { osId: string; grupo: OsGrupoRow; itens: OsItemRow
             onClick={async () => {
               const ok = window.confirm('Remover grupo (e seus itens)?');
               if (!ok) return;
-              await deletarGrupo.mutateAsync({ osId: props.osId, grupoId: props.grupo.id });
+              deletarGrupo.mutate({ osId: props.osId, grupoId: props.grupo.id });
             }}
           >
             Remover
@@ -108,6 +110,7 @@ function GrupoSection(props: { osId: string; grupo: OsGrupoRow; itens: OsItemRow
         </Stack>
       </AccordionSummary>
       <AccordionDetails>
+        {deletarGrupo.isError ? <Alert severity="error">{apiErrorMessage(deletarGrupo.error, 'Erro ao remover o grupo.')}</Alert> : null}
         {props.itens.length === 0 ? <Alert severity="info">Sem itens neste grupo.</Alert> : null}
         {props.itens.map((i) => (
           <Box key={i.id}>

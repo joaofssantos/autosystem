@@ -106,6 +106,7 @@ export class PortalService {
         numero: true,
         status: true,
         createdAt: true,
+        updatedAt: true,
         veiculo: { select: { placa: true, marca: true, modelo: true } },
         desconto: true,
         total: true,
@@ -120,7 +121,13 @@ export class PortalService {
     return { data: os };
   }
 
-  async aprovarOrcamento(osId: string, clienteId: string, itensAprovados?: string[]) {
+  async aprovarOrcamento(
+    osId: string,
+    clienteId: string,
+    itensAprovados?: string[],
+    itensExibidos?: string[],
+    versaoExibida?: string,
+  ) {
     const os = await this.prisma.ordemServico.findFirst({
       where: { id: osId, clienteId, deletedAt: null },
       include: { cliente: { select: { nome: true } } },
@@ -128,7 +135,13 @@ export class PortalService {
     if (!os) throw new NotFoundError('OS não encontrada');
 
     const osService = new OsService(this.prisma);
-    const { recusados } = await osService.aprovarPeloCliente(osId, clienteId, itensAprovados);
+    const { recusados } = await osService.aprovarPeloCliente(
+      osId,
+      clienteId,
+      itensAprovados,
+      itensExibidos,
+      versaoExibida,
+    );
     const aviso = recusados ? ` (${recusados} ${recusados === 1 ? 'item recusado' : 'itens recusados'})` : '';
 
     const destinatarios = await buscarUsuariosPorRoles(this.prisma, ['OWNER', 'MANAGER', 'RECEPTIONIST']);

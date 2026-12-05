@@ -8,6 +8,13 @@ import { NotificacaoService, buscarUsuariosPorRoles } from '../notificacoes/noti
 import { valorAtrasadoCliente } from '../financeiro/financeiro.service.js';
 import { brl } from '../financeiro/financeiro.money.js';
 import { contarPagamentosAtivos, travarOs } from './os.lock.js';
+import {
+  assegurarDescontoGeral,
+  assegurarDescontoItem,
+  comTetoEfetivo,
+  limitesEfetivos,
+  type QuemGrava,
+} from '../descontos/limites.service.js';
 import type {
   AdicionarItemBody,
   AlocarVagaBody,
@@ -285,13 +292,22 @@ export class OsService {
     return { data: created, message: 'OS criada com sucesso' };
   }
 
-  async atualizar(id: string, data: AtualizarOsBody, userId: string) {
+  async atualizar(id: string, data: AtualizarOsBody, quem: QuemGrava) {
+    const userId = quem.id;
     const existing = await this.prisma.ordemServico.findFirst({ where: { id, deletedAt: null } });
     if (!existing) throw new NotFoundError('OS não encontrada');
 
     const updated = await this.prisma.$transaction(async (tx) => {
       await travarOs(tx, id);
-      const os = await tx.ordemServico.update({
+      if (typeof data.desconto === 'number') {
+        // Só desconto NOVO é checado: reenviar o já gravado não trava a edição de outros campos.
+        const atual = await tx.ordemServico.findUniqueOrThrow({ where: { id } });
+        const novo = toDecimal(data.desconto);
+        if (!atual.desconto.equals(novo)) {
+          assegurarDescontoGeral(await limitesEfetivos(tx, quem, atual.clienteId), novo);
+        }
+      }
+      const gravar = () => tx.ordemServico.update({
         where: { id },
         data: {
           ...(typeof data.kmEntrada === 'number' ? { kmEntrada: data.kmEntrada } : {}),
@@ -303,12 +319,11 @@ export class OsService {
         },
       });
 
+      if (typeof data.desconto !== 'number') return gravar();
+      await comTetoEfetivo(tx, quem, id, gravar);
       // `total` depende do desconto: reaproveita a fórmula única de recalcularTotais.
-      if (typeof data.desconto === 'number') {
-        await this.recalcularTotais(id, tx);
-        return tx.ordemServico.findUniqueOrThrow({ where: { id } });
-      }
-      return os;
+      await this.recalcularTotais(id, tx);
+      return tx.ordemServico.findUniqueOrThrow({ where: { id } });
     });
 
     return { data: updated, message: 'OS atualizada com sucesso' };
@@ -363,14 +378,14 @@ export class OsService {
     return { data: updated, message: 'Grupo atualizado' };
   }
 
-  async deletarGrupo(osId: string, grupoId: string) {
+  async deletarGrupo(osId: string, grupoId: string, quem: QuemGrava) {
     const grupo = await this.prisma.osGrupo.findFirst({ where: { id: grupoId, ordemServicoId: osId } });
     if (!grupo) throw new NotFoundError('Grupo não encontrado');
 
     await this.prisma.$transaction(async (tx) => {
       await travarOs(tx, osId);
       await tx.comissao.deleteMany({ where: { ordemServicoId: osId, osItem: { grupoId } } });
-      await tx.osItem.deleteMany({ where: { grupoId, ordemServicoId: osId } });
+      await comTetoEfetivo(tx, quem, osId, () => tx.osItem.deleteMany({ where: { grupoId, ordemServicoId: osId } }));
       await tx.osGrupo.delete({ where: { id: grupoId } });
       await this.recalcularTotais(osId, tx);
     });
@@ -378,7 +393,14 @@ export class OsService {
     return { data: { id: grupoId }, message: 'Grupo removido' };
   }
 
-  async adicionarItem(osId: string, data: AdicionarItemBody, userId: string) {
+  /** Limites de desconto que valem para `quem` nesta OS (a tela mostra antes de gravar). */
+  async limitesDesconto(osId: string, quem: QuemGrava) {
+    const os = await this.prisma.ordemServico.findFirst({ where: { id: osId, deletedAt: null } });
+    if (!os) throw new NotFoundError('OS não encontrada');
+    return { data: await limitesEfetivos(this.prisma, quem, os.clienteId) };
+  }
+
+  async adicionarItem(osId: string, data: AdicionarItemBody, quem: QuemGrava) {
     const os = await this.prisma.ordemServico.findFirst({ where: { id: osId, deletedAt: null } });
     if (!os) throw new NotFoundError('OS não encontrada');
     if (os.status === 'ENTREGUE' || os.status === 'CANCELADA') {
@@ -406,6 +428,11 @@ export class OsService {
 
       const quantidade = toDecimal(data.quantidade);
       const desconto = toDecimal(data.desconto ?? 0);
+      assegurarDescontoItem(await limitesEfetivos(tx, quem, os.clienteId), {
+        tipo: data.tipo,
+        desconto,
+        fornecidoPeloCliente: data.fornecidoPeloCliente ?? false,
+      });
       const total = computeItemTotal({
         tipo: data.tipo,
         precoUnitario,
@@ -416,7 +443,7 @@ export class OsService {
 
       const config = await tx.configuracao.findFirst({ select: { itensNascemAprovados: true } });
 
-      const item = await tx.osItem.create({
+      const item = await comTetoEfetivo(tx, quem, osId, () => tx.osItem.create({
         data: {
           ordemServicoId: osId,
           grupoId: data.grupoId ?? null,
@@ -433,7 +460,7 @@ export class OsService {
           observacoes: data.observacoes ?? null,
           aprovado: config?.itensNascemAprovados ?? true,
         },
-      });
+      }));
 
       await this.recalcularTotais(osId, tx);
       return item;
@@ -442,7 +469,7 @@ export class OsService {
     return { data: created, message: 'Item adicionado' };
   }
 
-  async atualizarItem(osId: string, itemId: string, data: AtualizarItemBody, userId: string) {
+  async atualizarItem(osId: string, itemId: string, data: AtualizarItemBody, quem: QuemGrava) {
     const existing = await this.prisma.osItem.findFirst({ where: { id: itemId, ordemServicoId: osId } });
     if (!existing) throw new NotFoundError('Item não encontrado');
 
@@ -467,6 +494,17 @@ export class OsService {
         data.fornecidoPeloCliente !== undefined ? data.fornecidoPeloCliente : existing.fornecidoPeloCliente;
       const tipo = (data.tipo ?? existing.tipo) as TipoOsItem;
 
+      // Checa quando o desconto muda ou a peça passa a ser cobrada. O tipo é o GRAVADO (este PUT não o altera).
+      const passaASerCobrada = existing.tipo === 'PECA' && existing.fornecidoPeloCliente && !fornecidoPeloCliente;
+      if (!desconto.equals(existing.desconto) || passaASerCobrada) {
+        const os = await tx.ordemServico.findUniqueOrThrow({ where: { id: osId } });
+        assegurarDescontoItem(await limitesEfetivos(tx, quem, os.clienteId), {
+          tipo: existing.tipo,
+          desconto,
+          fornecidoPeloCliente,
+        });
+      }
+
       const total = computeItemTotal({
         tipo,
         precoUnitario: precoUnitario ?? existing.precoUnitario,
@@ -475,7 +513,7 @@ export class OsService {
         fornecidoPeloCliente,
       });
 
-      const item = await tx.osItem.update({
+      const item = await comTetoEfetivo(tx, quem, osId, () => tx.osItem.update({
         where: { id: itemId },
         data: {
           ...(data.grupoId !== undefined ? { grupoId: data.grupoId ?? null } : {}),
@@ -488,7 +526,7 @@ export class OsService {
           ...(data.observacoes !== undefined ? { observacoes: data.observacoes ?? null } : {}),
           total,
         },
-      });
+      }));
 
       await this.recalcularTotais(osId, tx);
       return item;
@@ -497,7 +535,7 @@ export class OsService {
     return { data: updated, message: 'Item atualizado' };
   }
 
-  async deletarItem(osId: string, itemId: string) {
+  async deletarItem(osId: string, itemId: string, quem: QuemGrava) {
     const existing = await this.prisma.osItem.findFirst({ where: { id: itemId, ordemServicoId: osId } });
     if (!existing) throw new NotFoundError('Item não encontrado');
 
@@ -505,7 +543,7 @@ export class OsService {
       await travarOs(tx, osId);
       // Comissão referencia o item (FK): sai antes; recalcularTotais regera as da OS se ela estiver PRONTA.
       await tx.comissao.deleteMany({ where: { osItemId: itemId } });
-      await tx.osItem.delete({ where: { id: itemId } });
+      await comTetoEfetivo(tx, quem, osId, () => tx.osItem.delete({ where: { id: itemId } }));
       await this.recalcularTotais(osId, tx);
     });
 
@@ -513,7 +551,7 @@ export class OsService {
   }
 
   /** Equipe aprova/reprova um item. Mesmas travas de qualquer edição de item. */
-  async alternarAprovacaoItem(osId: string, itemId: string, aprovado: boolean, userId: string) {
+  async alternarAprovacaoItem(osId: string, itemId: string, aprovado: boolean, quem: QuemGrava) {
     const updated = await this.prisma.$transaction(async (tx) => {
       await travarOs(tx, osId);
       const os = await tx.ordemServico.findFirst({ where: { id: osId, deletedAt: null } });
@@ -523,11 +561,15 @@ export class OsService {
         throw new BusinessRuleError('Não é possível alterar itens em OS finalizada');
       }
       if (existing.aprovado === aprovado) return existing;
+      // Aprovar devolve o desconto ao total: reaprovação não pode furar o teto.
+      if (aprovado) assegurarDescontoItem(await limitesEfetivos(tx, quem, os.clienteId), existing);
 
-      const item = await tx.osItem.update({
-        where: { id: itemId },
-        data: { aprovado, aprovadoAlteradoEm: new Date(), aprovadoPor: userId },
-      });
+      const item = await comTetoEfetivo(tx, quem, osId, () =>
+        tx.osItem.update({
+          where: { id: itemId },
+          data: { aprovado, aprovadoAlteradoEm: new Date(), aprovadoPor: quem.id },
+        }),
+      );
       await this.recalcularTotais(osId, tx);
       return item;
     });
@@ -539,7 +581,13 @@ export class OsService {
    * Aprovação do orçamento pelo cliente (portal): marca os itens e leva a OS a APROVADA numa transação só.
    * Sem `itensAprovados`, aprova todos. Devolve quantos itens ficaram recusados.
    */
-  async aprovarPeloCliente(osId: string, clienteId: string, itensAprovados?: string[]) {
+  async aprovarPeloCliente(
+    osId: string,
+    clienteId: string,
+    itensAprovados?: string[],
+    itensExibidos?: string[],
+    versaoExibida?: string,
+  ) {
     return this.prisma.$transaction(async (tx) => {
       await travarOs(tx, osId);
       const os = await tx.ordemServico.findFirst({ where: { id: osId, clienteId, deletedAt: null } });
@@ -549,9 +597,26 @@ export class OsService {
       const itens = await tx.osItem.findMany({ where: { ordemServicoId: osId }, select: { id: true, aprovado: true } });
       const lista = new Set(itensAprovados ?? itens.map((i) => i.id));
       const daOs = new Set(itens.map((i) => i.id));
+      // O cliente decide sobre o que viu: item incluído/removido ou OS alterada depois (preço, quantidade,
+      // desconto — toda mudança de total atualiza a OS) → recarregar, sem gravar nada.
+      if (versaoExibida && new Date(versaoExibida).getTime() !== os.updatedAt.getTime()) {
+        throw new ConflictError('O orçamento mudou, recarregue a página');
+      }
+      if (itensExibidos) {
+        const vistos = new Set(itensExibidos);
+        if (vistos.size !== daOs.size || [...daOs].some((id) => !vistos.has(id))) {
+          throw new ConflictError('O orçamento mudou, recarregue a página');
+        }
+      }
       if ([...lista].some((id) => !daOs.has(id))) throw new ValidationError('Item não pertence a esta OS');
 
       const mudam = itens.filter((i) => i.aprovado !== lista.has(i.id));
+      // A trava de pagamento continua valendo; só a mensagem é a do portal (a interna fala em estorno).
+      if (mudam.length && (await contarPagamentosAtivos(tx, osId)) > 0) {
+        throw new BusinessRuleError(
+          'Este orçamento já tem pagamento registrado; fale com a oficina para alterar itens',
+        );
+      }
       const agora = new Date();
       for (const aprovado of [true, false]) {
         const ids = mudam.filter((i) => i.aprovado !== aprovado).map((i) => i.id);

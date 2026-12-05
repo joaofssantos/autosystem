@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { LimiteDescontoPctSchema } from './desconto.schema.js';
+
 export const ClienteSchema = z.object({
   tipo: z.enum(['PF', 'PJ']).default('PF'),
   nome: z.string().min(2, 'Nome é obrigatório').max(150),
@@ -31,6 +33,8 @@ export const ClienteSchema = z.object({
     .max(999_999_999)
     .refine((v) => Math.abs(Math.round(v * 100) - v * 100) < 1e-6, { message: 'Use no máximo 2 casas decimais' })
     .optional(),
+  limiteDescontoPecas: LimiteDescontoPctSchema,
+  limiteDescontoServicos: LimiteDescontoPctSchema,
 });
 
 export type ClienteInput = z.input<typeof ClienteSchema>;

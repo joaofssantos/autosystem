@@ -8,3 +8,4 @@ export * from './checklist.schema.js';
 export * from './financeiro.schema.js';
 export * from './financeiro-pagar.schema.js';
 export * from './financeiro-visao.schema.js';
+export * from './desconto.schema.js';

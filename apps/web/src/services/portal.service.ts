@@ -73,6 +73,7 @@ export type PortalOsDetalhe = PortalOsRow & {
   cliente?: { nome: string } | null;
   desconto: string;
   total: string;
+  updatedAt: string;
   itens?: Array<{
     id: string;
     descricao: string;
@@ -87,10 +88,14 @@ export async function buscarOsPortal(id: string) {
   return portalFetch<ApiItemResponse<PortalOsDetalhe>>(`/api/v1/portal/os/${id}`, { method: 'GET' });
 }
 
-export async function aprovarOrcamentoPortal(id: string, itensAprovados?: string[]) {
+export async function aprovarOrcamentoPortal(id: string, itensAprovados?: string[], itensExibidos?: string[], versaoExibida?: string) {
   return portalFetch<ApiItemResponse<{ ok: true }>>(`/api/v1/portal/os/${id}/aprovar`, {
     method: 'POST',
-    body: JSON.stringify(itensAprovados?.length ? { itensAprovados } : {}),
+    body: JSON.stringify({
+      ...(itensAprovados?.length ? { itensAprovados } : {}),
+      ...(itensExibidos ? { itensExibidos } : {}),
+      ...(versaoExibida ? { versaoExibida } : {}),
+    }),
   });
 }
 

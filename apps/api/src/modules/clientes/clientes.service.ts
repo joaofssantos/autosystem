@@ -1,5 +1,5 @@
 import { Prisma, type PrismaClient } from '@prisma/client';
-import { BusinessRuleError, NotFoundError } from '../../lib/errors.js';
+import { BusinessRuleError, ForbiddenError, NotFoundError } from '../../lib/errors.js';
 import { buildMeta, type Pagination } from '@oficina/shared';
 import type { ListarClientesQuery, CriarClienteBody, AtualizarClienteBody } from './clientes.schema.js';
 
@@ -11,6 +11,32 @@ const OS_ATIVAS = [
   'AGUARDANDO_PECA',
   'PRONTA',
 ] as const;
+
+const PODE_LIMITAR_DESCONTO = new Set(['owner', 'manager']);
+const CAMPOS_LIMITE = ['limiteDescontoPecas', 'limiteDescontoServicos'] as const;
+
+/**
+ * Os limites de desconto do cliente só mudam por dono/gerente. Para os demais papéis: valor diferente
+ * do atual → 403; igual (o formulário reenvia tudo) → o campo é descartado da gravação.
+ */
+function semLimitesNaoPermitidos<T extends Partial<Record<(typeof CAMPOS_LIMITE)[number], number | null>>>(
+  data: T,
+  atual: Partial<Record<(typeof CAMPOS_LIMITE)[number], Prisma.Decimal | null>>,
+  role: string,
+): T {
+  if (PODE_LIMITAR_DESCONTO.has(role)) return data;
+  const limpo = { ...data };
+  for (const campo of CAMPOS_LIMITE) {
+    const novo = data[campo];
+    if (novo === undefined) continue;
+    const antigo = atual[campo];
+    if (novo !== (antigo == null ? null : Number(antigo))) {
+      throw new ForbiddenError('Só o dono ou o gerente podem alterar o limite de desconto do cliente');
+    }
+    delete limpo[campo];
+  }
+  return limpo;
+}
 
 export class ClienteService {
   constructor(private prisma: PrismaClient) {}
@@ -60,7 +86,8 @@ export class ClienteService {
     return { data: cliente };
   }
 
-  async criar(data: CriarClienteBody, userId: string) {
+  async criar(entrada: CriarClienteBody, userId: string, role: string) {
+    const data = semLimitesNaoPermitidos(entrada, {}, role);
     const endereco =
       typeof data.endereco === 'undefined'
         ? undefined
@@ -81,9 +108,10 @@ export class ClienteService {
     return { data: created, message: 'Cliente criado com sucesso' };
   }
 
-  async atualizar(id: string, data: AtualizarClienteBody, userId: string) {
+  async atualizar(id: string, entrada: AtualizarClienteBody, userId: string, role: string) {
     const existing = await this.prisma.cliente.findFirst({ where: { id, deletedAt: null } });
     if (!existing) throw new NotFoundError('Cliente não encontrado');
+    const data = semLimitesNaoPermitidos(entrada, existing, role);
 
     const endereco =
       typeof data.endereco === 'undefined'

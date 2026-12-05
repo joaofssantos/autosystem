@@ -44,6 +44,15 @@ export async function osRoutes(app: FastifyInstance) {
   });
 
   app.get(
+    '/os/:id/limites-desconto',
+    { preHandler: [authMiddleware, tenantMiddleware, requirePermission('os:read')] },
+    async (req) => {
+      const params = IdParamsSchema.parse(req.params);
+      return new OsService(req.prisma!).limitesDesconto(params.id, req.user!);
+    },
+  );
+
+  app.get(
     '/os/numero/:numero',
     { preHandler: [authMiddleware, tenantMiddleware, requirePermission('os:read')] },
     async (req) => {
@@ -57,7 +66,7 @@ export async function osRoutes(app: FastifyInstance) {
     const params = IdParamsSchema.parse(req.params);
     const body = AtualizarOsBodySchema.parse(req.body);
     const service = new OsService(req.prisma!);
-    return service.atualizar(params.id, body, req.user!.id);
+    return service.atualizar(params.id, body, req.user!);
   });
 
   app.delete(
@@ -98,7 +107,7 @@ export async function osRoutes(app: FastifyInstance) {
     async (req) => {
       const params = GrupoParamsSchema.parse(req.params);
       const service = new OsService(req.prisma!);
-      return service.deletarGrupo(params.id, params.grupoId);
+      return service.deletarGrupo(params.id, params.grupoId, req.user!);
     },
   );
 
@@ -109,7 +118,7 @@ export async function osRoutes(app: FastifyInstance) {
       const params = IdParamsSchema.parse(req.params);
       const body = AdicionarItemBodySchema.parse(req.body);
       const service = new OsService(req.prisma!);
-      return service.adicionarItem(params.id, body, req.user!.id);
+      return service.adicionarItem(params.id, body, req.user!);
     },
   );
 
@@ -120,7 +129,7 @@ export async function osRoutes(app: FastifyInstance) {
       const params = ItemParamsSchema.parse(req.params);
       const body = AtualizarItemBodySchema.parse(req.body);
       const service = new OsService(req.prisma!);
-      return service.atualizarItem(params.id, params.itemId, body, req.user!.id);
+      return service.atualizarItem(params.id, params.itemId, body, req.user!);
     },
   );
 
@@ -131,7 +140,7 @@ export async function osRoutes(app: FastifyInstance) {
       const params = ItemParamsSchema.parse(req.params);
       const body = AprovacaoItemSchema.parse(req.body);
       const service = new OsService(req.prisma!);
-      const res = await service.alternarAprovacaoItem(params.id, params.itemId, body.aprovado, req.user!.id);
+      const res = await service.alternarAprovacaoItem(params.id, params.itemId, body.aprovado, req.user!);
       // Em OS pronta a comissão é regerada.
       await invalidateRelatorioCache(req.tenantSchema!);
       return res;
@@ -144,7 +153,7 @@ export async function osRoutes(app: FastifyInstance) {
     async (req) => {
       const params = ItemParamsSchema.parse(req.params);
       const service = new OsService(req.prisma!);
-      return service.deletarItem(params.id, params.itemId);
+      return service.deletarItem(params.id, params.itemId, req.user!);
     },
   );
 
