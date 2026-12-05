@@ -1,8 +1,9 @@
 import { Add, Edit } from '@mui/icons-material';
-import { Alert, Box, Button, Card, CardContent, Divider, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, CardContent, Chip, Divider, Stack, Typography } from '@mui/material';
 import { Link, useParams } from 'react-router-dom';
 
 import { VeiculoCard } from '../../components/VeiculoCard.js';
+import { formatBRL } from '../../lib/money.js';
 import { useCliente, useClienteHistorico } from '../../hooks/useClientes.js';
 
 export function ClienteDetalhePage() {
@@ -50,6 +51,15 @@ export function ClienteDetalhePage() {
               <Typography variant="body2">{c.telefone ?? '—'}</Typography>
               <Typography variant="body2">{c.whatsapp ?? '—'}</Typography>
               <Typography variant="body2">{c.email ?? '—'}</Typography>
+              {c.bloqueioInadimplencia ? (
+                <Chip
+                  size="small"
+                  color="warning"
+                  sx={{ mt: 1 }}
+                  label={`Bloqueio por inadimplência · limite ${formatBRL(c.limiteInadimplencia)}`}
+                  data-testid="cliente-bloqueio-chip"
+                />
+              ) : null}
             </CardContent>
           </Card>
 

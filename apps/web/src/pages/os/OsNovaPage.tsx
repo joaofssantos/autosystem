@@ -10,6 +10,7 @@ import { useNavigate } from 'react-router-dom';
 import { CriarOsSchema } from '@oficina/shared';
 import { useCriarOs } from '../../hooks/useOs.js';
 import { api } from '../../lib/api.js';
+import { apiErrorMessage } from '../../lib/errors.js';
 import { buscarClientes, buscarVeiculos } from '../../services/os.service.js';
 
 type VagaOption = { id: string; codigo: string; nome: string; tipo: string };
@@ -97,7 +98,11 @@ export function OsNovaPage() {
         ))}
       </Stepper>
 
-      {criar.isError ? <Alert severity="error" sx={{ mb: 2 }}>Erro ao criar OS.</Alert> : null}
+      {criar.isError ? (
+        <Alert severity="error" sx={{ mb: 2 }} data-testid="os-criar-erro">
+          {apiErrorMessage(criar.error, 'Erro ao criar OS.')}
+        </Alert>
+      ) : null}
 
       {step === 0 ? (
         <Stack spacing={2}>

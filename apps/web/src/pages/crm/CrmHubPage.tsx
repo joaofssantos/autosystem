@@ -1,20 +1,29 @@
-import { Alert, Grid, Typography } from '@mui/material';
-import { useNavigate } from 'react-router-dom';
+import { Alert, Button, Grid, Stack, Typography } from '@mui/material';
+import { Link, useNavigate } from 'react-router-dom';
 
 import { useSegmentos } from '../../hooks/useCrm.js';
+import { useCan } from '../../lib/permissions.js';
 import { SegmentoCard } from './components/SegmentoCard.js';
 
 export function CrmHubPage() {
   const nav = useNavigate();
   const q = useSegmentos();
 
+  const canFinanceiro = useCan('financeiro:read');
   const seg = q.data?.data ?? { ativos: 0, emRisco: 0, inativos: 0, vip: 0 };
 
   return (
     <>
-      <Typography variant="h5" fontWeight={900} sx={{ mb: 2 }}>
-        CRM
-      </Typography>
+      <Stack direction="row" alignItems="center" sx={{ mb: 2 }}>
+        <Typography variant="h5" fontWeight={900} sx={{ flex: 1 }}>
+          CRM
+        </Typography>
+        {canFinanceiro ? (
+          <Button component={Link} to="/crm/inadimplentes" variant="outlined" data-testid="crm-inadimplentes-link">
+            Inadimplentes
+          </Button>
+        ) : null}
+      </Stack>
       {q.isError ? <Alert severity="error">Erro ao carregar segmentos.</Alert> : null}
 
       <Grid container spacing={2}>
