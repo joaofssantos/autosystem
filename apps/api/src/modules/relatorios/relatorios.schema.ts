@@ -8,7 +8,7 @@ const DateOrDatetimeSchema = z
     if (isDateOnly) return `${value}T00:00:00.000Z`;
     return value;
   })
-  .pipe(z.string().datetime());
+  .pipe(z.string().datetime({ offset: true }));
 
 const DateOrDatetimeEndSchema = z
   .string()
@@ -18,7 +18,7 @@ const DateOrDatetimeEndSchema = z
     if (isDateOnly) return `${value}T23:59:59.999Z`;
     return value;
   })
-  .pipe(z.string().datetime());
+  .pipe(z.string().datetime({ offset: true }));
 
 export const PeriodoQuerySchema = z.object({
   de: DateOrDatetimeSchema,

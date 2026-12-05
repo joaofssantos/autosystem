@@ -1,6 +1,14 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { NotFoundError } from '../../lib/errors.js';
+import { hoje } from '../financeiro/financeiro.money.js';
 import type { ClientesQuery, DreQuery, EstoqueQuery, FinanceiroQuery, ProdutividadeQuery } from './relatorios.schema.js';
+
+function dataCalendarioSP(valor: string, sufixoSoData: string): string {
+  if (/^\d{4}-\d{2}-\d{2}/.test(valor) && valor.endsWith(sufixoSoData) && valor.length === 10 + sufixoSoData.length) {
+    return valor.slice(0, 10);
+  }
+  return hoje(new Date(valor));
+}
 
 export class RelatoriosService {
   constructor(private prisma: PrismaClient) {}
@@ -71,8 +79,11 @@ export class RelatoriosService {
   async financeiro(params: FinanceiroQuery) {
     const de = new Date(params.de);
     const ate = new Date(params.ate);
-    const deData = de.toISOString().slice(0, 10);
-    const ateData = ate.toISOString().slice(0, 10);
+    // "Recebido no período" compara datas de calendário no fuso da oficina (A6): `de`/`ate` só com data
+    // (que o schema expande para 00:00Z / 23:59:59.999Z) valem como o dia informado; instantes com hora
+    // viram o dia correspondente em America/Sao_Paulo.
+    const deData = dataCalendarioSP(params.de, 'T00:00:00.000Z');
+    const ateData = dataCalendarioSP(params.ate, 'T23:59:59.999Z');
 
     const row = await this.prisma.$queryRaw<
       Array<{

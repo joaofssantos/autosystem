@@ -111,6 +111,17 @@ nasce quando a OS é finalizada (`PRONTA`). Além disso (QA da j-20261205-q3): `
 - **A11** As formas/contas padrão também entram no seed de defaults do tenant (`seed.ts`), além do seed dev,
   para um tenant novo conseguir lançar pagamento.
 
+## Rodada 2 (QA do PR #5)
+- **R2-1** Baixa de título trava OS → título (mesma ordem do estorno) e relê o título depois das travas:
+  baixa concorrente com estorno nunca deixa baixa ativa em título cancelado.
+- **R2-2** Item adicionado/editado/removido com a OS em `PRONTA` (sem pagamento) regera as comissões da OS
+  na mesma transação (mesma rotina da transição para PRONTA). A comissão do item sai antes do item (FK).
+- **R2-3** Parcelas maiores que o nº de centavos do valor → 422 (cada parcela ≥ R$ 0,01).
+- **A12** `recebidoNoPeriodo` compara datas de calendário em America/Sao_Paulo: `de`/`ate` só com data valem
+  como o dia informado; instantes com hora (agora aceitos com fuso, ex. `T23:59:59-03:00`) viram o dia
+  correspondente em São Paulo. O instante exato `AAAA-MM-DDT00:00:00.000Z` (de) / `T23:59:59.999Z` (ate)
+  é tratado como "só data", porque é a forma que o schema dá a uma data pura.
+
 ## Fora de escopo
 Contas a pagar, abertura/fechamento de caixa, DRE completo, conciliação, boleto/gateway, fiscal, envio real
 de cobrança, limites de desconto, UI (Onda 2).
