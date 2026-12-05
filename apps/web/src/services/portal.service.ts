@@ -15,6 +15,16 @@ export function clearPortalToken() {
   localStorage.removeItem(TOKEN_KEY);
 }
 
+export class PortalRequestError extends Error {
+  constructor(
+    readonly status: number,
+    readonly serverMessage?: string,
+  ) {
+    super('PORTAL_REQUEST_FAILED');
+    this.name = 'PortalRequestError';
+  }
+}
+
 async function portalFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const base = env.API_URL.replace(/\/$/, '');
   const url = `${base}${path.startsWith('/') ? path : `/${path}`}`;
@@ -26,7 +36,9 @@ async function portalFetch<T>(path: string, init?: RequestInit): Promise<T> {
 
   const res = await fetch(url, { ...init, headers });
   const json = (await res.json()) as T;
-  if (!res.ok) throw new Error('PORTAL_REQUEST_FAILED');
+  if (!res.ok) {
+    throw new PortalRequestError(res.status, (json as { error?: { message?: string } }).error?.message);
+  }
   return json;
 }
 

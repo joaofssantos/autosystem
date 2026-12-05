@@ -2,7 +2,7 @@ import { Alert, Box, Button, Card, CardContent, Stack, TextField, Typography } f
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
-import { setPortalToken, solicitarOtp, verificarOtp } from '../../services/portal.service.js';
+import { PortalRequestError, setPortalToken, solicitarOtp, verificarOtp } from '../../services/portal.service.js';
 import { OtpInput } from './components/OtpInput.js';
 
 function normalizeTelefone(v: string): string {
@@ -15,6 +15,8 @@ export function PortalLoginPage() {
   const [otpSent, setOtpSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Trocar a chave remonta o OtpInput com os campos limpos depois de um erro.
+  const [tentativa, setTentativa] = useState(0);
 
   const solicitar = async () => {
     setError(null);
@@ -36,8 +38,10 @@ export function PortalLoginPage() {
       const res = await verificarOtp(telefone, otp);
       setPortalToken(res.data.token);
       nav('/portal/os');
-    } catch {
-      setError('OTP inválido ou expirado.');
+    } catch (err) {
+      const bloqueado = err instanceof PortalRequestError && err.status === 429;
+      setError(bloqueado ? (err.serverMessage ?? 'Muitas tentativas, aguarde alguns minutos') : 'OTP inválido ou expirado.');
+      setTentativa((n) => n + 1);
     } finally {
       setBusy(false);
     }
@@ -74,7 +78,7 @@ export function PortalLoginPage() {
                 <Typography variant="subtitle2" fontWeight={900}>
                   Digite o código de 6 dígitos
                 </Typography>
-                <OtpInput onComplete={(otp) => void verificar(otp)} disabled={busy} />
+                <OtpInput key={tentativa} onComplete={(otp) => void verificar(otp)} disabled={busy} />
                 <Button variant="text" onClick={() => setOtpSent(false)} disabled={busy}>
                   Alterar telefone
                 </Button>
