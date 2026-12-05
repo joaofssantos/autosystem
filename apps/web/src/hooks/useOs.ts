@@ -4,6 +4,7 @@ import type { AdicionarItemInput, CriarOsInput, TransitarStatusInput } from '@of
 import {
   adicionarGrupo,
   adicionarItem,
+  alternarAprovacaoItem,
   buscarOs,
   criarOs,
   deletarGrupo,
@@ -89,6 +90,20 @@ export function useAdicionarItem() {
     mutationFn: ({ osId, data }: { osId: string; data: AdicionarItemInput }) => adicionarItem(osId, data),
     onSuccess: async (_res, input) => {
       await qc.invalidateQueries({ queryKey: keys.item(input.osId) });
+    },
+  });
+}
+
+export function useAlternarAprovacaoItem() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ osId, itemId, aprovado }: { osId: string; itemId: string; aprovado: boolean }) =>
+      alternarAprovacaoItem(osId, itemId, aprovado),
+    onSuccess: async (_res, input) => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['os', 'list'] }),
+        qc.invalidateQueries({ queryKey: keys.item(input.osId) }),
+      ]);
     },
   });
 }

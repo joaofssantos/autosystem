@@ -4,8 +4,10 @@ import {
   Box,
   Button,
   Divider,
+  FormControlLabel,
   IconButton,
   Stack,
+  Switch,
   Tab,
   Tabs,
   TextField,
@@ -196,6 +198,17 @@ export function ConfiguracoesPage() {
             control={form.control}
             name="textoGarantia"
             render={({ field }) => <TextField label="Texto de garantia" multiline minRows={4} {...field} />}
+          />
+          <FormControlLabel
+            control={
+              <Switch
+                data-testid="config-itens-nascem-aprovados"
+                checked={q.data?.data.itensNascemAprovados ?? true}
+                disabled={!q.data || salvar.isPending}
+                onChange={(e) => salvar.mutate({ itensNascemAprovados: e.target.checked })}
+              />
+            }
+            label="Itens nascem aprovados (desligado: item novo na OS começa reprovado, fora do total, até ser aprovado)"
           />
         </Stack>
       </TabPanel>

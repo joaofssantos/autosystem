@@ -372,7 +372,7 @@ export class DashboardService {
       LEFT JOIN ordens_servico os ON COALESCE(os.faturada_em, os.entregue_em)::date = d.dia
         AND (os.status = 'ENTREGUE' OR os.faturada_em IS NOT NULL)
         AND os.status <> 'CANCELADA' AND os.deleted_at IS NULL
-      LEFT JOIN os_itens i ON i.ordem_servico_id = os.id
+      LEFT JOIN os_itens i ON i.ordem_servico_id = os.id AND i.aprovado
       GROUP BY d.dia
       ORDER BY d.dia;
     `;
@@ -394,6 +394,7 @@ export class DashboardService {
         AND COALESCE(os.faturada_em, os.entregue_em) BETWEEN ${de} AND ${ate}
         AND os.deleted_at IS NULL
         AND i.tipo = 'MAO_OBRA'
+        AND i.aprovado
       GROUP BY ts.id, ts.nome, ts.categoria
       ORDER BY receita DESC
       LIMIT 10;
@@ -416,6 +417,7 @@ export class DashboardService {
         AND COALESCE(os.faturada_em, os.entregue_em) BETWEEN ${de} AND ${ate}
         AND os.deleted_at IS NULL
         AND i.tipo = 'MAO_OBRA'
+        AND i.aprovado
       GROUP BY f.id, f.nome
       ORDER BY receita DESC;
     `;

@@ -46,6 +46,7 @@ export class RelatoriosService {
           AND os.status <> 'CANCELADA'
           AND COALESCE(os.faturada_em, os.entregue_em) BETWEEN ${de} AND ${ate}
           AND os.deleted_at IS NULL
+          AND i.aprovado
         GROUP BY i.funcionario_id
       ),
       comissoes_periodo AS (

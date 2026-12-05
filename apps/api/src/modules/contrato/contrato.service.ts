@@ -140,7 +140,7 @@ export class ContratoService {
     const template = (config?.msgOrcamento && config.msgOrcamento.trim().length > 0 ? config.msgOrcamento : null) ?? TEMPLATE_PADRAO;
 
     const listaServicos = os.itens.length
-      ? os.itens.map((i) => `• ${i.descricao} — R$ ${i.total.toString()}`).join('\n')
+      ? os.itens.map((i) => (i.aprovado ? `• ${i.descricao} — R$ ${i.total.toString()}` : `• ${i.descricao} (não aprovado)`)).join('\n')
       : '• (sem itens)';
 
     const vars: Record<string, string> = {

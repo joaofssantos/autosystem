@@ -24,6 +24,7 @@ export const AtualizarConfiguracaoBodySchema = z.object({
   msgOsEntregue: z.string().optional(),
   msgLembreteRevisao: z.string().optional(),
   faturarSomenteComPagamento: z.boolean().optional(),
+  itensNascemAprovados: z.boolean().optional(),
 });
 
 export const LogoBodySchema = z.object({

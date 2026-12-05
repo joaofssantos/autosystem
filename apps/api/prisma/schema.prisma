@@ -445,6 +445,10 @@ model OsItem {
   total              Decimal
   fornecidoPeloCliente Boolean  @default(false) @map("fornecido_pelo_cliente")
   observacoes        String?
+  // W1-7: item reprovado fica na OS, mas fora de totais, estoque, comissão e relatórios.
+  aprovado           Boolean    @default(true)
+  aprovadoAlteradoEm DateTime?  @map("aprovado_alterado_em")
+  aprovadoPor        String?    @map("aprovado_por") // id do usuário ou "cliente:<id>"
   createdAt          DateTime   @default(now()) @map("created_at")
   updatedAt          DateTime   @updatedAt @map("updated_at")
 
@@ -743,6 +747,7 @@ model Configuracao {
   msgOsEntregue   String?  @map("msg_os_entregue")
   msgLembreteRevisao String? @map("msg_lembrete_revisao")
   faturarSomenteComPagamento Boolean @default(false) @map("faturar_somente_com_pagamento")
+  itensNascemAprovados Boolean @default(true) @map("itens_nascem_aprovados")
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
   updatedBy       String?  @map("updated_by")

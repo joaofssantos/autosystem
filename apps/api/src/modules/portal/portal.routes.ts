@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { AprovarOrcamentoSchema } from '@oficina/shared';
 
 import { resolveSchemaFromHost } from '../../lib/tenant-host.js';
 import { vincularTenantPublico } from '../../middleware/tenant.middleware.js';
@@ -45,8 +46,9 @@ export async function portalRoutes(app: FastifyInstance) {
 
   app.post('/portal/os/:id/aprovar', { preHandler: [portalAuthMiddleware] }, async (req) => {
     const params = OsParamsSchema.parse(req.params);
+    const body = AprovarOrcamentoSchema.parse(req.body ?? {});
     const service = new PortalService(req.prisma!);
-    return service.aprovarOrcamento(params.id, req.user!.id);
+    return service.aprovarOrcamento(params.id, req.user!.id, body.itensAprovados);
   });
 }
 

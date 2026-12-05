@@ -7,6 +7,15 @@ export class NotFoundError extends Error {
   }
 }
 
+export class ValidationError extends Error {
+  readonly code = 'VALIDATION_ERROR';
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'ValidationError';
+  }
+}
+
 export class BusinessRuleError extends Error {
   readonly code = 'BUSINESS_RULE';
 

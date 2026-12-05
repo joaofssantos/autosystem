@@ -71,6 +71,7 @@ export type OsItemRow = {
   total: string | number;
   fornecidoPeloCliente: boolean;
   observacoes?: string | null;
+  aprovado: boolean;
 };
 
 export type OsDetalhe = OsRow & {
@@ -157,6 +158,11 @@ export async function adicionarItem(osId: string, body: AdicionarItemInput) {
 
 export async function deletarItem(osId: string, itemId: string) {
   const res = await api.delete<ApiMutationResponse<{ id: string }>>(`/api/v1/os/${osId}/itens/${itemId}`);
+  return res.data;
+}
+
+export async function alternarAprovacaoItem(osId: string, itemId: string, aprovado: boolean) {
+  const res = await api.patch<ApiMutationResponse<OsItemRow>>(`/api/v1/os/${osId}/itens/${itemId}/aprovacao`, { aprovado });
   return res.data;
 }
 

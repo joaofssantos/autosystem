@@ -23,10 +23,11 @@ const styles = StyleSheet.create({
   cell: { width: '12.5%', textAlign: 'right' },
   itemRow: { flexDirection: 'row', paddingVertical: 2 },
   muted: { color: '#666' },
+  rejected: { color: '#999', textDecoration: 'line-through' },
 });
 
 function groupSubtotal(itens: OsItemRow[]) {
-  return itens.reduce((s, i) => s + toNumber(i.total), 0);
+  return itens.reduce((s, i) => s + (i.aprovado ? toNumber(i.total) : 0), 0);
 }
 
 function renderGroup(nome: string, itens: OsItemRow[]) {
@@ -45,9 +46,10 @@ function renderGroup(nome: string, itens: OsItemRow[]) {
         <Text style={styles.cell}>Total</Text>
       </View>
       {itens.map((i) => (
-        <View style={styles.itemRow} key={i.id}>
+        <View style={i.aprovado ? styles.itemRow : [styles.itemRow, styles.rejected]} key={i.id}>
           <Text style={styles.cellDesc}>
             {i.descricao} {i.fornecidoPeloCliente ? '(fornecido pelo cliente)' : ''}{' '}
+            {i.aprovado ? '' : '(NÃO APROVADO) '}
             <Text style={styles.muted}>[{i.tipo}]</Text>
           </Text>
           <Text style={styles.cell}>{toNumber(i.quantidade).toString()}</Text>

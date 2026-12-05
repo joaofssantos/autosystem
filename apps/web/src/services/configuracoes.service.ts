@@ -25,6 +25,7 @@ export type Configuracao = {
   msgOsEntregue?: string | null;
   msgLembreteRevisao?: string | null;
   faturarSomenteComPagamento?: boolean;
+  itensNascemAprovados?: boolean;
   updatedAt?: string;
 };
 
