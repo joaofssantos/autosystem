@@ -156,9 +156,16 @@ export function PortalOsPage() {
               onConfirm={async () => {
                 setErroAprovacao(null);
                 try {
-                  await aprovarOrcamentoPortal(id, marcados.map((i) => i.id));
+                  await aprovarOrcamentoPortal(
+                    id,
+                    marcados.map((i) => i.id),
+                    itens.map((i) => i.id),
+                  );
                 } catch (e) {
-                  setErroAprovacao((e as { serverMessage?: string }).serverMessage ?? 'Não foi possível aprovar.');
+                  const erro = e as { status?: number; serverMessage?: string };
+                  setErroAprovacao(erro.serverMessage ?? 'Não foi possível aprovar.');
+                  // Orçamento mudou: mostra a lista atual para o cliente decidir de novo (mantém o que já marcou).
+                  if (erro.status === 409) setData((await buscarOsPortal(id)).data);
                   return;
                 }
                 const refreshed = await buscarOsPortal(id);

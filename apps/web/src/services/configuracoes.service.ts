@@ -26,6 +26,8 @@ export type Configuracao = {
   msgLembreteRevisao?: string | null;
   faturarSomenteComPagamento?: boolean;
   itensNascemAprovados?: boolean;
+  limiteDescontoPecas?: string | number | null;
+  limiteDescontoServicos?: string | number | null;
   updatedAt?: string;
 };
 

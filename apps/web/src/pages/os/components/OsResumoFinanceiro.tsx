@@ -6,6 +6,8 @@ import { useEffect } from 'react';
 
 import type { OsDetalhe } from '../../../services/os.service.js';
 import { useAtualizarOs } from '../../../hooks/useOs.js';
+import { textoLimite, useLimitesDaOs } from '../../../hooks/useLimites.js';
+import { apiErrorMessage } from '../../../lib/errors.js';
 
 function toNumber(v: string | number | null | undefined) {
   if (typeof v === 'number') return v;
@@ -24,6 +26,7 @@ type FormValues = z.input<typeof Schema>;
 
 export function OsResumoFinanceiro(props: { os: OsDetalhe }) {
   const atualizar = useAtualizarOs();
+  const limites = useLimitesDaOs(props.os.id).data?.data;
   const form = useForm<FormValues>({ resolver: zodResolver(Schema), defaultValues: { desconto: toNumber(props.os.desconto ?? 0) } });
 
   useEffect(() => {
@@ -31,7 +34,7 @@ export function OsResumoFinanceiro(props: { os: OsDetalhe }) {
   }, [props.os.desconto, form]);
 
   const submit = form.handleSubmit(async (values) => {
-    await atualizar.mutateAsync({ id: props.os.id, data: { desconto: values.desconto } });
+    atualizar.mutate({ id: props.os.id, data: { desconto: Number(values.desconto) } });
   });
 
   const totalPecas = toNumber(props.os.totalPecas);
@@ -69,7 +72,9 @@ export function OsResumoFinanceiro(props: { os: OsDetalhe }) {
         </Stack>
 
         <Box sx={{ mt: 2 }}>
-          {atualizar.isError ? <Alert severity="error">Erro ao atualizar desconto.</Alert> : null}
+          {atualizar.isError ? <Alert severity="error" sx={{ mb: 1 }}>
+              {apiErrorMessage(atualizar.error, 'Erro ao atualizar desconto.')}
+            </Alert> : null}
           <Controller
             control={form.control}
             name="desconto"
@@ -80,7 +85,7 @@ export function OsResumoFinanceiro(props: { os: OsDetalhe }) {
                 type="number"
                 label="Desconto global (0–1)"
                 error={!!fieldState.error}
-                helperText={fieldState.error?.message}
+                helperText={fieldState.error?.message ?? textoLimite(limites?.geral)}
               />
             )}
           />

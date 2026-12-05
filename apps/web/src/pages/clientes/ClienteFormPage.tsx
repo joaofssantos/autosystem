@@ -61,6 +61,8 @@ export function ClienteFormPage() {
       ativo: true,
       bloqueioInadimplencia: false,
       limiteInadimplencia: 0,
+      limiteDescontoPecas: null,
+      limiteDescontoServicos: null,
     },
   });
 
@@ -76,7 +78,8 @@ export function ClienteFormPage() {
     if (!isEdit || !dadosCliente || resetFeitoPara.current === dadosCliente.id) return;
     resetFeitoPara.current = dadosCliente.id; // não sobrescreve a edição em refetch (ex.: foco da janela)
     const c = dadosCliente as any;
-    if (c.bloqueioInadimplencia) setFinanceiroAberto(true);
+    const limite = (v: unknown) => (v == null ? null : Number(v));
+    if (c.bloqueioInadimplencia || c.limiteDescontoPecas != null || c.limiteDescontoServicos != null) setFinanceiroAberto(true);
     form.reset({
       tipo: c.tipo,
       nome: c.nome ?? '',
@@ -90,6 +93,8 @@ export function ClienteFormPage() {
       ativo: c.ativo ?? true,
       bloqueioInadimplencia: c.bloqueioInadimplencia ?? false,
       limiteInadimplencia: Number(c.limiteInadimplencia ?? 0),
+      limiteDescontoPecas: limite(c.limiteDescontoPecas),
+      limiteDescontoServicos: limite(c.limiteDescontoServicos),
     });
   }, [isEdit, dadosCliente, form]);
 
@@ -219,6 +224,29 @@ export function ClienteFormPage() {
                   />
                 )}
               />
+              {(
+                [
+                  ['limiteDescontoPecas', 'Limite de desconto em peças (%)'],
+                  ['limiteDescontoServicos', 'Limite de desconto em serviços (%)'],
+                ] as const
+              ).map(([nome, label]) => (
+                <Controller
+                  key={nome}
+                  control={form.control}
+                  name={nome}
+                  render={({ field, fieldState }) => (
+                    <TextField
+                      label={label}
+                      type="number"
+                      value={field.value ?? ''}
+                      onChange={(e) => field.onChange(e.target.value === '' ? null : Number(e.target.value))}
+                      error={Boolean(fieldState.error)}
+                      helperText={fieldState.error?.message ?? 'Vazio = sem limite para este cliente.'}
+                      inputProps={{ min: 0, max: 100, step: '0.01' }}
+                    />
+                  )}
+                />
+              ))}
             </Stack>
           </AccordionDetails>
         </Accordion>

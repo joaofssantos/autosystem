@@ -19,6 +19,8 @@ import { z } from 'zod';
 
 import { type AdicionarItemInput } from '@oficina/shared';
 import { useAdicionarItem } from '../../../hooks/useOs.js';
+import { textoLimite, useLimitesDaOs } from '../../../hooks/useLimites.js';
+import { apiErrorMessage } from '../../../lib/errors.js';
 import {
   listarFuncionarios,
   listarProdutos,
@@ -72,6 +74,10 @@ export function AdicionarItemDialog(props: { open: boolean; onClose: () => void;
   });
 
   const tipo = form.watch('tipo');
+  const limites = useLimitesDaOs(props.os.id, props.open).data?.data;
+  const fornecidoPeloCliente = form.watch('fornecidoPeloCliente');
+  const limiteDoItem =
+    tipo === 'MAO_OBRA' ? limites?.servicos : fornecidoPeloCliente ? undefined : limites?.pecas;
   const produtoId = form.watch('produtoId');
   const tipoServicoId = form.watch('tipoServicoId');
 
@@ -112,7 +118,11 @@ export function AdicionarItemDialog(props: { open: boolean; onClose: () => void;
   }, [tipo, temparioQuery.data, form]);
 
   const submit = form.handleSubmit(async (values) => {
-    await adicionar.mutateAsync({ osId: props.os.id, data: values as AdicionarItemInput });
+    try {
+      await adicionar.mutateAsync({ osId: props.os.id, data: values as AdicionarItemInput });
+    } catch {
+      return; // o motivo aparece no alerta; o formulário fica como está
+    }
     form.reset({ tipo: 'PECA', descricao: '', quantidade: 1, precoUnitario: 0, desconto: 0, fornecidoPeloCliente: false });
     props.onClose();
   });
@@ -122,7 +132,7 @@ export function AdicionarItemDialog(props: { open: boolean; onClose: () => void;
       <DialogTitle>Adicionar item</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
-          {adicionar.isError ? <Alert severity="error">Erro ao adicionar item.</Alert> : null}
+          {adicionar.isError ? <Alert severity="error">{apiErrorMessage(adicionar.error, 'Erro ao adicionar item.')}</Alert> : null}
           <Controller
             control={form.control}
             name="tipo"
@@ -248,7 +258,13 @@ export function AdicionarItemDialog(props: { open: boolean; onClose: () => void;
             control={form.control}
             name="desconto"
             render={({ field, fieldState }) => (
-              <TextField {...field} type="number" label="Desconto (0–1)" error={!!fieldState.error} helperText={fieldState.error?.message} />
+              <TextField
+                {...field}
+                type="number"
+                label="Desconto (0–1)"
+                error={!!fieldState.error}
+                helperText={fieldState.error?.message ?? textoLimite(limiteDoItem)}
+              />
             )}
           />
           <Controller
@@ -259,7 +275,13 @@ export function AdicionarItemDialog(props: { open: boolean; onClose: () => void;
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose} disabled={adicionar.isPending}>
+        <Button
+          onClick={() => {
+            adicionar.reset();
+            props.onClose();
+          }}
+          disabled={adicionar.isPending}
+        >
           Cancelar
         </Button>
         <Button onClick={submit} variant="contained" disabled={adicionar.isPending}>
