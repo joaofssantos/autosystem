@@ -390,6 +390,11 @@ export class FinanceiroService {
       if (body.contaId) contaId = (await this.contaAtiva(tx, body.contaId)).id;
 
       const valor = decDeEntrada(body.valor);
+      if (valor.mul(100).lt(body.parcelas)) {
+        throw new BusinessRuleError(
+          `Não dá para dividir ${brl(valor)} em ${body.parcelas} parcelas: cada parcela precisa de pelo menos R$ 0,01`,
+        );
+      }
       const lancado = await tx.pagamentoOs.aggregate({
         where: { ordemServicoId: osId, status: 'ATIVO' },
         _sum: { valor: true },
@@ -487,8 +492,18 @@ export class FinanceiroService {
 
   async baixarTitulo(tituloId: string, body: BaixarTituloBody, userId: string): Promise<{ data: BaixaTituloDTO; message: string }> {
     const dataHoje = hoje();
+    const alvo = await this.prisma.tituloReceber.findUnique({
+      where: { id: tituloId },
+      select: { ordemServicoId: true },
+    });
+    if (!alvo) throw new NotFoundError('Título não encontrado');
+
     const resultado = await this.prisma.$transaction(async (tx) => {
+      // Mesma ordem de travas em todo o financeiro: OS → título. O estorno trava a OS; sem isso, uma baixa
+      // concorrente podia ficar ativa num título que o estorno acabou de cancelar (QA rodada 2).
+      await travarOs(tx, alvo.ordemServicoId);
       await travarTitulo(tx, tituloId);
+      // Relido depois das travas: o estorno pode ter cancelado o título enquanto esperávamos.
       const titulo = await tx.tituloReceber.findUnique({ where: { id: tituloId } });
       if (!titulo) throw new NotFoundError('Título não encontrado');
       if (titulo.situacao === 'PAGO') throw new BusinessRuleError('Título já está pago');

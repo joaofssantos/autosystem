@@ -366,6 +366,7 @@ export class OsService {
 
     await this.prisma.$transaction(async (tx) => {
       await travarOs(tx, osId);
+      await tx.comissao.deleteMany({ where: { ordemServicoId: osId, osItem: { grupoId } } });
       await tx.osItem.deleteMany({ where: { grupoId, ordemServicoId: osId } });
       await tx.osGrupo.delete({ where: { id: grupoId } });
       await this.recalcularTotais(osId, tx);
@@ -496,6 +497,8 @@ export class OsService {
 
     await this.prisma.$transaction(async (tx) => {
       await travarOs(tx, osId);
+      // Comissão referencia o item (FK): sai antes; recalcularTotais regera as da OS se ela estiver PRONTA.
+      await tx.comissao.deleteMany({ where: { osItemId: itemId } });
       await tx.osItem.delete({ where: { id: itemId } });
       await this.recalcularTotais(osId, tx);
     });
@@ -563,6 +566,9 @@ export class OsService {
         total,
       },
     });
+
+    // OS finalizada editada (sem pagamento, senão o guard acima já barrou): a comissão acompanha os itens.
+    if (os.status === 'PRONTA') await this.gerarComissoes(tx, osId);
   }
 
   async transitarStatus(osId: string, data: TransitarStatusBody, userId: string) {
