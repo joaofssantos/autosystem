@@ -23,7 +23,10 @@ export type FinanceiroData = {
   faturamentoTotal: number;
   pecas: number;
   maoObra: number;
+  /** Total de descontos concedidos em R$ (fração da OS × peças + mão de obra). */
   descontos: number;
+  /** CMV do período (Σ custo × quantidade das peças baixadas pelas OS). */
+  custoMercadorias?: number;
   osConcluidas: number;
   ticketMedio: number;
 };

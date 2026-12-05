@@ -79,6 +79,7 @@ export class RelatoriosService {
         mao_obra: Prisma.Decimal;
         descontos: Prisma.Decimal;
         os_count: bigint;
+        custo_mercadorias: Prisma.Decimal;
       }>
     >`
       WITH receita AS (
@@ -86,14 +87,22 @@ export class RelatoriosService {
           COALESCE(SUM(total), 0) AS total,
           COALESCE(SUM(total_pecas), 0) AS pecas,
           COALESCE(SUM(total_mao_obra), 0) AS mao_obra,
-          COALESCE(SUM(desconto), 0) AS descontos,
+          -- desconto é fração 0–1 aplicada sobre (peças + mão de obra) — ver OsService.recalcularTotais
+          COALESCE(SUM(desconto * (total_pecas + total_mao_obra)), 0) AS descontos,
           COUNT(*) AS os_count
         FROM ordens_servico
         WHERE status = 'ENTREGUE'
           AND entregue_em BETWEEN ${de} AND ${ate}
           AND deleted_at IS NULL
+      ),
+      custo_pecas AS (
+        SELECT COALESCE(SUM(m.custo * m.quantidade), 0) AS custo_mercadorias
+        FROM movimentacoes_estoque m
+        WHERE m.tipo = 'SAIDA'
+          AND m.os_id IS NOT NULL
+          AND m.created_at BETWEEN ${de} AND ${ate}
       )
-      SELECT * FROM receita;
+      SELECT r.*, cp.custo_mercadorias FROM receita r, custo_pecas cp;
     `;
 
     const r = row[0]!;
@@ -107,6 +116,7 @@ export class RelatoriosService {
         pecas: r.pecas.toNumber(),
         maoObra: r.mao_obra.toNumber(),
         descontos: r.descontos.toNumber(),
+        custoMercadorias: r.custo_mercadorias.toNumber(),
         osConcluidas: osCount,
         ticketMedio,
       },
@@ -133,7 +143,8 @@ export class RelatoriosService {
           COALESCE(SUM(total_pecas), 0)    AS bruto_pecas,
           COALESCE(SUM(total_mao_obra), 0) AS bruto_mao_obra,
           COALESCE(SUM(total), 0)          AS receita_liquida,
-          COALESCE(SUM(desconto), 0)       AS descontos_concedidos
+          -- desconto é fração 0–1 aplicada sobre (peças + mão de obra) — ver OsService.recalcularTotais
+          COALESCE(SUM(desconto * (total_pecas + total_mao_obra)), 0) AS descontos_concedidos
         FROM ordens_servico
         WHERE status = 'ENTREGUE'
           AND entregue_em BETWEEN ${de} AND ${ate}

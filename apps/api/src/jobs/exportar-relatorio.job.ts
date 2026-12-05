@@ -63,7 +63,7 @@ export async function registerExportarRelatorioJob() {
         const filtros = FinanceiroQuerySchema.parse(job.data.filtros);
         const res = await service.financeiro(filtros);
         csv = buildCsv(
-          ['faturamentoTotal', 'pecas', 'maoObra', 'descontos', 'osConcluidas', 'ticketMedio'],
+          ['faturamentoTotal', 'pecas', 'maoObra', 'descontos', 'custoMercadorias', 'osConcluidas', 'ticketMedio'],
           [res.data],
         );
       } else if (job.data.tipo === 'dre') {
