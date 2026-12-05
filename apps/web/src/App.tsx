@@ -13,6 +13,7 @@ import {
   LocalShipping as FornecedoresIcon,
   RequestQuote as ContasReceberIcon,
   Payments as ContasPagarIcon,
+  QueryStats as VisaoIcon,
 } from '@mui/icons-material';
 import {
   AppBar,
@@ -73,6 +74,7 @@ function AppLayout() {
     { label: 'Estoque', to: '/estoque', icon: <EstoqueIcon fontSize="small" /> },
     { label: 'Serviços', to: '/servicos', icon: <ServicosIcon fontSize="small" /> },
     { label: 'Ordens de Serviço', to: '/os', icon: <OsIcon fontSize="small" /> },
+    { label: 'Visão financeira', to: '/financeiro/visao', icon: <VisaoIcon fontSize="small" /> },
     { label: 'Contas a receber', to: '/financeiro/contas-receber', icon: <ContasReceberIcon fontSize="small" /> },
     { label: 'Contas a pagar', to: '/financeiro/contas-pagar', icon: <ContasPagarIcon fontSize="small" /> },
     { label: 'Pesquisa Técnica', to: '/pesquisa', icon: <PesquisaIcon fontSize="small" /> },

@@ -75,6 +75,7 @@ export const router = createBrowserRouter([
       { path: 'crm/clientes', element: lazyPage(() => import('./pages/crm/CrmClientesPage.js').then((m) => ({ default: m.CrmClientesPage }))) },
       { path: 'crm/interacoes', element: lazyPage(() => import('./pages/crm/CrmInteracoesPage.js').then((m) => ({ default: m.CrmInteracoesPage }))) },
       { path: 'crm/inadimplentes', element: lazyPage(() => import('./pages/crm/CrmInadimplentesPage.js').then((m) => ({ default: m.CrmInadimplentesPage }))) },
+      { path: 'financeiro/visao', element: lazyPage(() => import('./pages/financeiro/VisaoPage.js').then((m) => ({ default: m.VisaoPage }))) },
       { path: 'financeiro/contas-receber', element: lazyPage(() => import('./pages/financeiro/ContasReceberPage.js').then((m) => ({ default: m.ContasReceberPage }))) },
       { path: 'financeiro/contas-pagar', element: lazyPage(() => import('./pages/financeiro/ContasPagarPage.js').then((m) => ({ default: m.ContasPagarPage }))) },
       { path: 'crm/config', element: lazyPage(() => import('./pages/crm/CrmConfigPage.js').then((m) => ({ default: m.CrmConfigPage }))) },
