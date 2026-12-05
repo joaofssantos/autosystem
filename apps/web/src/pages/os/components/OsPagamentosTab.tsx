@@ -65,7 +65,7 @@ export function OsPagamentosTab(props: { osId: string }) {
             <Typography variant="subtitle1" fontWeight={900} sx={{ flex: 1 }}>
               Resumo
             </Typography>
-            {resumo.faturada ? <Chip size="small" color="success" label="Faturada" data-testid="os-faturada" /> : null}
+            {resumo.faturada ? <Chip size="small" color="success" label="Total lançado" data-testid="os-faturada" /> : null}
             {canWrite ? (
               <Button variant="contained" startIcon={<Add />} onClick={() => setLancarOpen(true)} data-testid="lancar-pagamento-btn">
                 Lançar pagamento

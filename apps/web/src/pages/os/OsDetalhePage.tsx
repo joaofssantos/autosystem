@@ -9,6 +9,8 @@ import { OsGrupoAccordion } from './components/OsGrupoAccordion.js';
 import { OsPdfButton } from './components/OsPdfButton.js';
 import { OsStatusActions } from './components/OsStatusActions.js';
 import { OsStatusBadge } from './components/OsStatusBadge.js';
+import { OsFaturadaChip } from './components/OsFaturadaChip.js';
+import { OsFaturamentoActions } from './components/OsFaturamentoActions.js';
 import { OsResumoFinanceiro } from './components/OsResumoFinanceiro.js';
 import { AdicionarItemDialog } from './components/AdicionarItemDialog.js';
 import { DadosTecnicosCard } from '../pesquisa/components/DadosTecnicosCard.js';
@@ -52,6 +54,7 @@ export function OsDetalhePage() {
               {os.numero}
             </Typography>
             <OsStatusBadge status={os.status} />
+            <OsFaturadaChip faturadaEm={os.faturadaEm} />
           </Stack>
           <Typography variant="body2" color="text.secondary">
             {os.cliente?.nome ?? '—'} · {os.veiculo ? `${os.veiculo.marca} ${os.veiculo.modelo} · ${os.veiculo.placa}` : '—'}
@@ -81,9 +84,10 @@ export function OsDetalhePage() {
         </Stack>
       </Stack>
 
-      <Box sx={{ mb: 2 }}>
+      <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 2 }}>
         <OsStatusActions osId={os.id} status={os.status} />
-      </Box>
+        <OsFaturamentoActions osId={os.id} status={os.status} faturadaEm={os.faturadaEm} />
+      </Stack>
 
       {canVerFinanceiro ? (
         <Tabs value={tab} onChange={(_e, v) => setTab(v)} sx={{ mb: 2 }} data-testid="os-tabs">

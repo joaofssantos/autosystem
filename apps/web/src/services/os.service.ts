@@ -41,6 +41,7 @@ export type OsRow = {
   totalPecas?: string | number;
   totalMaoObra?: string | number;
   total?: string | number;
+  faturadaEm?: string | null;
   createdAt: string;
   updatedAt: string;
   cliente?: { id: string; nome: string } | null;
@@ -126,6 +127,16 @@ export async function atualizarOs(id: string, body: AtualizarOsBody) {
 
 export async function transitarStatus(osId: string, body: TransitarStatusInput) {
   const res = await api.post<ApiMutationResponse<OsRow>>(`/api/v1/os/${osId}/status`, body);
+  return res.data;
+}
+
+export async function faturarOs(osId: string) {
+  const res = await api.post<ApiMutationResponse<OsRow>>(`/api/v1/os/${osId}/faturar`);
+  return res.data;
+}
+
+export async function estornarFaturamento(osId: string) {
+  const res = await api.post<ApiMutationResponse<OsRow>>(`/api/v1/os/${osId}/estornar-faturamento`);
   return res.data;
 }
 

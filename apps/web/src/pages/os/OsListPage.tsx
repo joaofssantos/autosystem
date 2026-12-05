@@ -7,6 +7,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useOsList } from '../../hooks/useOs.js';
 import type { OsRow, StatusOs } from '../../services/os.service.js';
 import { OsStatusBadge } from './components/OsStatusBadge.js';
+import { OsFaturadaChip } from './components/OsFaturadaChip.js';
 
 function EmptyOverlay() {
   return (
@@ -42,6 +43,12 @@ export function OsListPage() {
     () => [
       { field: 'numero', headerName: 'Número', width: 120 },
       { field: 'status', headerName: 'Status', width: 180, renderCell: (p) => <OsStatusBadge status={p.row.status} /> },
+      {
+        field: 'faturadaEm',
+        headerName: 'Faturamento',
+        width: 170,
+        renderCell: (p) => <OsFaturadaChip faturadaEm={p.row.faturadaEm} />,
+      },
       { field: 'cliente', headerName: 'Cliente', flex: 1, minWidth: 200, renderCell: (p) => p.row.cliente?.nome ?? '' },
       {
         field: 'veiculo',
