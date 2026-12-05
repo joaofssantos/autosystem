@@ -41,8 +41,8 @@ export function ContasReceberPage() {
   const [status, setStatus] = useState<StatusTitulo | ''>(
     (STATUS_TITULO as readonly string[]).includes(statusInicial ?? '') ? (statusInicial as StatusTitulo) : '',
   );
-  const [de, setDe] = useState('');
-  const [ate, setAte] = useState('');
+  const [de, setDe] = useState(sp.get('de') ?? '');
+  const [ate, setAte] = useState(sp.get('ate') ?? '');
   const [cliente, setCliente] = useState<ClienteOption | null>(null);
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(20);

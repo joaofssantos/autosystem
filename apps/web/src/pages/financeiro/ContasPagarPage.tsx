@@ -18,6 +18,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { STATUS_TITULO, type StatusTitulo, type TituloPagarDTO } from '@oficina/shared';
 
 import { useCategorias, useTitulosPagar } from '../../hooks/usePagar.js';
@@ -54,10 +55,12 @@ function parcela(t: TituloPagarDTO) {
 export function ContasPagarPage() {
   const canWrite = useCan('financeiro:write');
   const categorias = useCategorias();
-  const [status, setStatus] = useState<StatusTitulo | ''>('');
+  // Filtros iniciais pela URL (links da Visão financeira).
+  const [sp] = useSearchParams();
+  const [status, setStatus] = useState<StatusTitulo | ''>(STATUS_TITULO.find((s) => s === sp.get('status')) ?? '');
   const [categoriaId, setCategoriaId] = useState('');
-  const [de, setDe] = useState('');
-  const [ate, setAte] = useState('');
+  const [de, setDe] = useState(sp.get('de') ?? '');
+  const [ate, setAte] = useState(sp.get('ate') ?? '');
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(20);
   const [nova, setNova] = useState(false);

@@ -8,12 +8,14 @@ import {
   EditarTituloPagarSchema,
   LancarDespesaSchema,
   ListarTitulosPagarQuerySchema,
+  VisaoFinanceiraQuerySchema,
 } from '@oficina/shared';
 
 import { authMiddleware, requirePermission, tenantMiddleware } from '../../middleware/tenant.middleware.js';
 import { CategoriasService } from './categorias.service.js';
 import { IdParamsSchema } from './financeiro.schema.js';
 import { gerarRecorrencias, PagarService } from './pagar.service.js';
+import { visaoDoMes } from './visao.service.js';
 
 // Contas a pagar manual (j-20261205-y3). Mesmas permissões do a receber; cancelar é como estornar.
 export async function pagarRoutes(app: FastifyInstance) {
@@ -21,6 +23,11 @@ export async function pagarRoutes(app: FastifyInstance) {
     preHandler: [authMiddleware, tenantMiddleware, requirePermission(permission)],
   });
   const idDe = (params: unknown) => IdParamsSchema.parse(params).id;
+
+  // ---------- Visão do mês (a receber × a pagar) ----------
+  app.get('/financeiro/visao', pre('financeiro:read'), async (req) => ({
+    data: await visaoDoMes(req.prisma!, VisaoFinanceiraQuerySchema.parse(req.query).mes),
+  }));
 
   // ---------- Categorias ----------
   app.get('/financeiro/categorias', pre('financeiro:read'), async (req) => new CategoriasService(req.prisma!).listar());
