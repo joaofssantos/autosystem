@@ -17,6 +17,8 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useEffect, useMemo, useState } from 'react';
 
 import { useAtualizarConfig, useConfiguracao, useTestarWhatsapp } from '../../hooks/useConfiguracao.js';
+import { FinanceiroConfigPanel } from './components/FinanceiroConfigPanel.js';
+import { useCan } from '../../lib/permissions.js';
 import { IntegracaoStatus } from './components/IntegracaoStatus.js';
 import { LogoUploader } from './components/LogoUploader.js';
 import { TemplateEditor } from './components/TemplateEditor.js';
@@ -46,7 +48,7 @@ const ConfigSchema = z.object({
 });
 
 type FormValues = z.infer<typeof ConfigSchema>;
-type TabKey = 'oficina' | 'operacional' | 'integracoes' | 'mensagens';
+type TabKey = 'oficina' | 'operacional' | 'financeiro' | 'integracoes' | 'mensagens';
 
 function TabPanel(props: { value: TabKey; tab: TabKey; children: React.ReactNode }) {
   if (props.value !== props.tab) return null;
@@ -55,6 +57,7 @@ function TabPanel(props: { value: TabKey; tab: TabKey; children: React.ReactNode
 
 export function ConfiguracoesPage() {
   const q = useConfiguracao();
+  const canFinanceiro = useCan('financeiro:read');
   const salvar = useAtualizarConfig();
   const testar = useTestarWhatsapp();
 
@@ -129,6 +132,7 @@ export function ConfiguracoesPage() {
       <Tabs value={tab} onChange={(_e, v: TabKey) => setTab(v)} variant="scrollable" scrollButtons="auto">
         <Tab value="oficina" label="Oficina" />
         <Tab value="operacional" label="Operacional" />
+        {canFinanceiro ? <Tab value="financeiro" label="Financeiro" data-testid="tab-financeiro" /> : null}
         <Tab value="integracoes" label="Integrações" />
         <Tab value="mensagens" label="Mensagens" />
       </Tabs>
@@ -190,6 +194,10 @@ export function ConfiguracoesPage() {
             render={({ field }) => <TextField label="Texto de garantia" multiline minRows={4} {...field} />}
           />
         </Stack>
+      </TabPanel>
+
+      <TabPanel value={tab} tab="financeiro">
+        <FinanceiroConfigPanel />
       </TabPanel>
 
       <TabPanel value={tab} tab="integracoes">

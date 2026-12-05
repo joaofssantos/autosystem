@@ -11,6 +11,7 @@ import {
   People as ClientesIcon,
   Badge as FuncionariosIcon,
   LocalShipping as FornecedoresIcon,
+  RequestQuote as ContasReceberIcon,
 } from '@mui/icons-material';
 import {
   AppBar,
@@ -34,6 +35,7 @@ import { Link, Outlet, useLocation } from 'react-router-dom';
 import { useConfiguracao } from './hooks/useConfiguracao.js';
 import { NotificacaoBadge } from './components/notificacoes/NotificacaoBadge.js';
 import { env, isValidClerkPublishableKey } from './lib/env.js';
+import { useCan } from './lib/permissions.js';
 
 const drawerWidth = 260;
 const appBarMinHeight = { xs: 64, sm: 72 };
@@ -57,9 +59,10 @@ function AppLayout() {
   const tenantLabel = useMemo(() => getTenantLabelFromHost(window.location.hostname), []);
   const clerkEnabled = useMemo(() => isValidClerkPublishableKey(env.CLERK_PUBLISHABLE_KEY), []);
   const cfg = useConfiguracao();
+  const canFinanceiro = useCan('financeiro:read');
   const oficinaNome = cfg.data?.data.nomeOficina ?? tenantLabel;
 
-  const navItems: NavItem[] = [
+  const baseNavItems: NavItem[] = [
     { label: 'Dashboard', to: '/dashboard', icon: <DashboardIcon fontSize="small" /> },
     { label: 'Pátio', to: '/patio', icon: <PatioIcon fontSize="small" /> },
     { label: 'Clientes', to: '/clientes', icon: <ClientesIcon fontSize="small" /> },
@@ -69,11 +72,14 @@ function AppLayout() {
     { label: 'Estoque', to: '/estoque', icon: <EstoqueIcon fontSize="small" /> },
     { label: 'Serviços', to: '/servicos', icon: <ServicosIcon fontSize="small" /> },
     { label: 'Ordens de Serviço', to: '/os', icon: <OsIcon fontSize="small" /> },
+    { label: 'Contas a receber', to: '/financeiro/contas-receber', icon: <ContasReceberIcon fontSize="small" /> },
     { label: 'Pesquisa Técnica', to: '/pesquisa', icon: <PesquisaIcon fontSize="small" /> },
     { label: 'CRM', to: '/crm', icon: <CrmIcon fontSize="small" /> },
     { label: 'Relatórios', to: '/relatorios', icon: <RelatoriosIcon fontSize="small" /> },
     { label: 'Configurações', to: '/configuracoes', icon: <SettingsIcon fontSize="small" /> },
   ];
+
+  const navItems = canFinanceiro ? baseNavItems : baseNavItems.filter((i) => i.to !== '/financeiro/contas-receber');
 
   const drawer = (
     <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>

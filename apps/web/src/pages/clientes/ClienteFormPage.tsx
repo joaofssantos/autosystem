@@ -7,7 +7,9 @@ import {
   Alert,
   Box,
   Button,
+  FormControlLabel,
   Stack,
+  Switch,
   TextField,
   ToggleButton,
   ToggleButtonGroup,
@@ -15,10 +17,12 @@ import {
 } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { DatePicker } from '@mui/x-date-pickers';
+import { useEffect, useRef } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { useNavigate, useParams } from 'react-router-dom';
 
 import { ClienteSchema, type ClienteInput } from '@oficina/shared';
+import { apiErrorMessage } from '../../lib/errors.js';
 import { useAtualizarCliente, useCliente, useCriarCliente } from '../../hooks/useClientes.js';
 
 function toIsoDate(value: Date | null): string | undefined {
@@ -55,16 +59,20 @@ export function ClienteFormPage() {
       endereco: { logradouro: '', numero: '', bairro: '', cidade: '', uf: '', cep: '' },
       observacoes: '',
       ativo: true,
+      bloqueioInadimplencia: false,
+      limiteInadimplencia: 0,
     },
   });
 
   const busy = criar.isPending || atualizar.isPending;
 
-  if (isEdit && cliente.isLoading) return <Alert severity="info">Carregando...</Alert>;
-  if (isEdit && (cliente.isError || !cliente.data)) return <Alert severity="error">Cliente não encontrado.</Alert>;
-
-  if (isEdit && cliente.data && !form.formState.isDirty) {
-    const c = cliente.data.data as any;
+  // O reset precisa rodar em efeito: fazê-lo durante o render (com `watch` na tela) gera loop de re-render.
+  const dadosCliente = cliente.data?.data;
+  const resetFeitoPara = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isEdit || !dadosCliente || resetFeitoPara.current === dadosCliente.id) return;
+    resetFeitoPara.current = dadosCliente.id; // não sobrescreve a edição em refetch (ex.: foco da janela)
+    const c = dadosCliente as any;
     form.reset({
       tipo: c.tipo,
       nome: c.nome ?? '',
@@ -76,8 +84,13 @@ export function ClienteFormPage() {
       endereco: (c.endereco ?? undefined) as any,
       observacoes: c.observacoes ?? '',
       ativo: c.ativo ?? true,
+      bloqueioInadimplencia: c.bloqueioInadimplencia ?? false,
+      limiteInadimplencia: Number(c.limiteInadimplencia ?? 0),
     });
-  }
+  }, [isEdit, dadosCliente, form]);
+
+  if (isEdit && cliente.isLoading) return <Alert severity="info">Carregando...</Alert>;
+  if (isEdit && (cliente.isError || !cliente.data)) return <Alert severity="error">Cliente não encontrado.</Alert>;
 
   return (
     <Box sx={{ maxWidth: 920 }}>
@@ -90,7 +103,9 @@ export function ClienteFormPage() {
         </Typography>
       </Stack>
 
-      {criar.isError || atualizar.isError ? <Alert severity="error">Erro ao salvar.</Alert> : null}
+      {criar.isError || atualizar.isError ? (
+        <Alert severity="error">{apiErrorMessage(criar.error ?? atualizar.error, 'Erro ao salvar.')}</Alert>
+      ) : null}
 
       <Stack spacing={2}>
         <Controller
@@ -160,6 +175,46 @@ export function ClienteFormPage() {
                 <Controller control={form.control} name="endereco.uf" render={({ field }) => <TextField label="UF" {...field} fullWidth />} />
                 <Controller control={form.control} name="endereco.cep" render={({ field }) => <TextField label="CEP" {...field} fullWidth />} />
               </Stack>
+            </Stack>
+          </AccordionDetails>
+        </Accordion>
+
+        <Accordion defaultExpanded={Boolean(form.watch('bloqueioInadimplencia'))} data-testid="cliente-financeiro">
+          <AccordionSummary expandIcon={<ExpandMoreIcon />}>Financeiro</AccordionSummary>
+          <AccordionDetails>
+            <Stack spacing={2}>
+              <Controller
+                control={form.control}
+                name="bloqueioInadimplencia"
+                render={({ field }) => (
+                  <FormControlLabel
+                    control={
+                      <Switch
+                        checked={Boolean(field.value)}
+                        onChange={(e) => field.onChange(e.target.checked)}
+                        inputProps={{ 'aria-label': 'Bloquear nova OS por inadimplência', 'data-testid': 'cliente-bloqueio' } as React.InputHTMLAttributes<HTMLInputElement>}
+                      />
+                    }
+                    label="Bloquear nova OS por inadimplência"
+                  />
+                )}
+              />
+              <Controller
+                control={form.control}
+                name="limiteInadimplencia"
+                render={({ field, fieldState }) => (
+                  <TextField
+                    label="Limite de atraso tolerado (R$)"
+                    type="number"
+                    value={field.value ?? 0}
+                    onChange={(e) => field.onChange(e.target.value === '' ? undefined : Number(e.target.value))}
+                    disabled={!form.watch('bloqueioInadimplencia')}
+                    error={Boolean(fieldState.error)}
+                    helperText={fieldState.error?.message ?? 'Com o bloqueio ligado, só é possível abrir OS se o valor em atraso não passar deste limite (0 = qualquer atraso bloqueia).'}
+                    inputProps={{ min: 0, step: '0.01', 'data-testid': 'cliente-limite' }}
+                  />
+                )}
+              />
             </Stack>
           </AccordionDetails>
         </Accordion>

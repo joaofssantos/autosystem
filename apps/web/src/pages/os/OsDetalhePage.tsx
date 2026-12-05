@@ -1,5 +1,5 @@
 import { Add } from '@mui/icons-material';
-import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 
@@ -12,6 +12,8 @@ import { OsStatusBadge } from './components/OsStatusBadge.js';
 import { OsResumoFinanceiro } from './components/OsResumoFinanceiro.js';
 import { AdicionarItemDialog } from './components/AdicionarItemDialog.js';
 import { DadosTecnicosCard } from '../pesquisa/components/DadosTecnicosCard.js';
+import { OsPagamentosTab } from './components/OsPagamentosTab.js';
+import { useCan } from '../../lib/permissions.js';
 
 export function OsDetalhePage() {
   const params = useParams();
@@ -22,6 +24,8 @@ export function OsDetalhePage() {
   const [addGrupoOpen, setAddGrupoOpen] = useState(false);
   const [fichaOpen, setFichaOpen] = useState(false);
   const [grupoNome, setGrupoNome] = useState('');
+  const [tab, setTab] = useState<'itens' | 'pagamentos'>('itens');
+  const canVerFinanceiro = useCan('financeiro:read');
 
   const adicionarGrupo = useAdicionarGrupo();
 
@@ -81,14 +85,25 @@ export function OsDetalhePage() {
         <OsStatusActions osId={os.id} status={os.status} />
       </Box>
 
-      <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems="flex-start">
-        <Box sx={{ flex: 1, minWidth: 0 }}>
-          <OsGrupoAccordion os={os} />
-        </Box>
-        <Box sx={{ width: { md: 360 }, flexShrink: 0 }}>
-          <OsResumoFinanceiro os={os} />
-        </Box>
-      </Stack>
+      {canVerFinanceiro ? (
+        <Tabs value={tab} onChange={(_e, v) => setTab(v)} sx={{ mb: 2 }} data-testid="os-tabs">
+          <Tab value="itens" label="Itens" data-testid="os-tab-itens" />
+          <Tab value="pagamentos" label="Pagamentos" data-testid="os-tab-pagamentos" />
+        </Tabs>
+      ) : null}
+
+      {tab === 'pagamentos' && canVerFinanceiro ? (
+        <OsPagamentosTab osId={os.id} />
+      ) : (
+        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems="flex-start">
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <OsGrupoAccordion os={os} />
+          </Box>
+          <Box sx={{ width: { md: 360 }, flexShrink: 0 }}>
+            <OsResumoFinanceiro os={os} />
+          </Box>
+        </Stack>
+      )}
 
       <AdicionarItemDialog open={addItemOpen} onClose={() => setAddItemOpen(false)} os={os} />
 
