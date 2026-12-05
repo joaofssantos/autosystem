@@ -1,12 +1,9 @@
-import { execFileSync } from 'node:child_process';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-
 import { PrismaClient } from '@prisma/client';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 
 import { addDias, hoje, json, makeApi, sufixo } from './helpers/api.js';
+import { migrar } from './helpers/tenants.js';
 
 // Isolamento real entre oficinas (j-20261205-bv): cada tenant lê e grava só no próprio schema —
 // rotas, transações, SQL cru (FOR UPDATE, relatórios) e jobs. Usa dois schemas reais migrados aqui
@@ -26,22 +23,6 @@ vi.mock('@clerk/fastify', () => ({
 
 const T1 = 'tenant_iso_a';
 const T2 = 'tenant_iso_b';
-
-const API_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-
-function urlDoSchema(schema: string) {
-  const url = new URL(process.env.DATABASE_URL!);
-  url.searchParams.set('schema', schema);
-  return url.toString();
-}
-
-function migrar(schema: string) {
-  execFileSync('npx', ['prisma', 'migrate', 'deploy'], {
-    cwd: API_DIR,
-    env: { ...process.env, DATABASE_URL: urlDoSchema(schema) },
-    stdio: 'pipe',
-  });
-}
 
 let app: FastifyInstance;
 // Conexão "de fora" (sem tenant): só para conferir onde os dados caíram, com nomes de schema qualificados.

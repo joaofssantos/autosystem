@@ -69,6 +69,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await app?.close();
+  // Os tenants "baratos" não têm tabelas: não podem sobrar para os jobs de outros testes.
+  for (const s of schemas) await admin?.$executeRawUnsafe(`DROP SCHEMA IF EXISTS "${s}" CASCADE`);
   await admin?.$disconnect();
 });
 
