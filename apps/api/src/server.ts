@@ -26,11 +26,13 @@ import { portalRoutes } from './modules/portal/portal.routes.js';
 import { configuracoesRoutes } from './modules/configuracoes/configuracoes.routes.js';
 import { notificacoesRoutes } from './modules/notificacoes/notificacoes.routes.js';
 import { financeiroRoutes } from './modules/financeiro/financeiro.routes.js';
+import { pagarRoutes } from './modules/financeiro/pagar.routes.js';
 import { registerEstoqueAlertaJob } from './jobs/estoque-alerta.job.js';
 import { registerExportarRelatorioJob } from './jobs/exportar-relatorio.job.js';
 import { registerPesquisaVeiculoJob } from './jobs/pesquisa-veiculo.job.js';
 import { registerWhatsappJob } from './jobs/whatsapp.job.js';
 import { registerCrmLembretesJob } from './jobs/crm-lembretes.job.js';
+import { registerRecorrenciaDespesasJob } from './jobs/recorrencia-despesas.job.js';
 
 export const app = Fastify({
   logger: {
@@ -115,6 +117,7 @@ await app.register(portalRoutes, { prefix: '/api/v1' });
 await app.register(configuracoesRoutes, { prefix: '/api/v1' });
 await app.register(notificacoesRoutes, { prefix: '/api/v1' });
 await app.register(financeiroRoutes, { prefix: '/api/v1' });
+await app.register(pagarRoutes, { prefix: '/api/v1' });
 
 // Rota pública (sem auth/tenant middleware)
 await app.register(dviPublicRoutes);
@@ -124,6 +127,7 @@ await registerExportarRelatorioJob();
 await registerPesquisaVeiculoJob();
 await registerWhatsappJob();
 await registerCrmLembretesJob();
+await registerRecorrenciaDespesasJob();
 
 if (process.env.NO_LISTEN !== '1') {
   await app.listen({ port: env.PORT, host: env.HOST });

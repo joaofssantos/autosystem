@@ -6,3 +6,4 @@ export * from './servicos.schema.js';
 export * from './os.schema.js';
 export * from './checklist.schema.js';
 export * from './financeiro.schema.js';
+export * from './financeiro-pagar.schema.js';

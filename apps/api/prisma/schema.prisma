@@ -121,6 +121,7 @@ model Fornecedor {
 
   produtos ProdutoFornecedor[]
   pedidos  PedidoCompra[]
+  despesas DespesaLancamento[]
 
   @@map("fornecedores")
 }
@@ -791,6 +792,9 @@ model ContaFinanceira {
   pagamentos      PagamentoOs[]
   titulos         TituloReceber[]
   baixas          BaixaTitulo[]
+  despesas        DespesaLancamento[]
+  titulosPagar    TituloPagar[]
+  baixasPagar     BaixaPagar[]
 
   @@map("contas_financeiras")
 }
@@ -825,6 +829,8 @@ model FormaPagamento {
   contaDestino ContaFinanceira? @relation(fields: [contaDestinoId], references: [id])
   pagamentos   PagamentoOs[]
   titulos      TituloReceber[]
+  despesas     DespesaLancamento[]
+  titulosPagar TituloPagar[]
 
   @@map("formas_pagamento")
 }
@@ -914,4 +920,141 @@ model BaixaTitulo {
 
   @@index([dataPagamento])
   @@map("baixas_titulo")
+}
+
+// ============================================
+// CONTAS A PAGAR (manual — j-20261205-y3)
+// ============================================
+
+enum TipoCategoriaFinanceira {
+  RECEITA
+  DESPESA
+}
+
+enum NaturezaGasto {
+  FIXA
+  VARIAVEL
+}
+
+enum TipoGasto {
+  CUSTO
+  DESPESA
+}
+
+model CategoriaFinanceira {
+  id         String                  @id @default(uuid())
+  titulo     String
+  cor        String                  @default("#607d8b")
+  grupoPaiId String?                 @map("grupo_pai_id")
+  tipo       TipoCategoriaFinanceira
+  natureza   NaturezaGasto?
+  tipoGasto  TipoGasto?              @map("tipo_gasto")
+  ativa      Boolean                 @default(true)
+  createdAt  DateTime                @default(now()) @map("created_at")
+  updatedAt  DateTime                @updatedAt @map("updated_at")
+  createdBy  String?                 @map("created_by")
+  updatedBy  String?                 @map("updated_by")
+  deletedAt  DateTime?               @map("deleted_at")
+
+  grupoPai CategoriaFinanceira?  @relation("GrupoCategoria", fields: [grupoPaiId], references: [id])
+  filhas   CategoriaFinanceira[] @relation("GrupoCategoria")
+  despesas DespesaLancamento[]
+  titulos  TituloPagar[]
+
+  @@map("categorias_financeiras")
+}
+
+enum ModoLancamento {
+  AVISTA
+  PARCELADO
+  RECORRENTE
+}
+
+enum IntervaloRecorrencia {
+  SEMANAL
+  QUINZENAL
+  MENSAL
+  ANUAL
+}
+
+/// Lançamento de despesa. Na recorrência é também o modelo das próximas ocorrências.
+model DespesaLancamento {
+  id               String                @id @default(uuid())
+  descricao        String
+  fornecedorId     String?               @map("fornecedor_id")
+  categoriaId      String                @map("categoria_id")
+  contaId          String?               @map("conta_id")
+  formaPagamentoId String?               @map("forma_pagamento_id")
+  valor            Decimal
+  dataCompetencia  DateTime              @map("data_competencia") @db.Date
+  primeiroVencimento DateTime            @map("primeiro_vencimento") @db.Date
+  observacoes      String?
+  modo             ModoLancamento
+  totalParcelas    Int?                  @map("total_parcelas") // null = recorrência sem fim
+  intervalo        IntervaloRecorrencia?
+  encerradoEm      DateTime?             @map("encerrado_em") // recorrência: não gera mais
+  createdAt        DateTime              @default(now()) @map("created_at")
+  updatedAt        DateTime              @updatedAt @map("updated_at")
+  createdBy        String?               @map("created_by")
+  updatedBy        String?               @map("updated_by")
+
+  fornecedor     Fornecedor?         @relation(fields: [fornecedorId], references: [id])
+  categoria      CategoriaFinanceira @relation(fields: [categoriaId], references: [id])
+  conta          ContaFinanceira?    @relation(fields: [contaId], references: [id])
+  formaPagamento FormaPagamento?     @relation(fields: [formaPagamentoId], references: [id])
+  titulos        TituloPagar[]
+
+  @@index([categoriaId])
+  @@map("despesas_lancamentos")
+}
+
+model TituloPagar {
+  id               String         @id @default(uuid())
+  lancamentoId     String         @map("lancamento_id")
+  numeroParcela    Int            @map("numero_parcela")
+  descricao        String
+  categoriaId      String         @map("categoria_id")
+  contaId          String?        @map("conta_id")
+  formaPagamentoId String?        @map("forma_pagamento_id")
+  valor            Decimal
+  valorPago        Decimal        @default(0) @map("valor_pago")
+  vencimento       DateTime       @db.Date
+  dataCompetencia  DateTime       @map("data_competencia") @db.Date
+  pagoEm           DateTime?      @map("pago_em") @db.Date
+  situacao         SituacaoTitulo @default(ABERTO)
+  createdAt        DateTime       @default(now()) @map("created_at")
+  updatedAt        DateTime       @updatedAt @map("updated_at")
+  updatedBy        String?        @map("updated_by")
+
+  lancamento     DespesaLancamento   @relation(fields: [lancamentoId], references: [id])
+  categoria      CategoriaFinanceira @relation(fields: [categoriaId], references: [id])
+  conta          ContaFinanceira?    @relation(fields: [contaId], references: [id])
+  formaPagamento FormaPagamento?     @relation(fields: [formaPagamentoId], references: [id])
+  baixas         BaixaPagar[]
+
+  @@unique([lancamentoId, numeroParcela])
+  @@index([situacao, vencimento])
+  @@index([categoriaId])
+  @@map("titulos_pagar")
+}
+
+model BaixaPagar {
+  id            String    @id @default(uuid())
+  tituloId      String    @map("titulo_id")
+  contaId       String?   @map("conta_id")
+  valor         Decimal // quanto abateu do título
+  ajuste        Decimal   @default(0) // taxa/juros (+) ou desconto (−)
+  dataPagamento DateTime  @map("data_pagamento") @db.Date
+  observacoes   String?
+  estornadaEm   DateTime? @map("estornada_em")
+  estornadaPor  String?   @map("estornada_por")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  createdBy     String?   @map("created_by")
+
+  titulo TituloPagar      @relation(fields: [tituloId], references: [id])
+  conta  ContaFinanceira? @relation(fields: [contaId], references: [id])
+
+  @@index([dataPagamento])
+  @@index([tituloId])
+  @@map("baixas_pagar")
 }
