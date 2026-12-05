@@ -1,6 +1,14 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { NotFoundError } from '../../lib/errors.js';
+import { hoje } from '../financeiro/financeiro.money.js';
 import type { ClientesQuery, DreQuery, EstoqueQuery, FinanceiroQuery, ProdutividadeQuery } from './relatorios.schema.js';
+
+function dataCalendarioSP(valor: string, sufixoSoData: string): string {
+  if (/^\d{4}-\d{2}-\d{2}/.test(valor) && valor.endsWith(sufixoSoData) && valor.length === 10 + sufixoSoData.length) {
+    return valor.slice(0, 10);
+  }
+  return hoje(new Date(valor));
+}
 
 export class RelatoriosService {
   constructor(private prisma: PrismaClient) {}
@@ -71,6 +79,11 @@ export class RelatoriosService {
   async financeiro(params: FinanceiroQuery) {
     const de = new Date(params.de);
     const ate = new Date(params.ate);
+    // "Recebido no período" compara datas de calendário no fuso da oficina (A6): `de`/`ate` só com data
+    // (que o schema expande para 00:00Z / 23:59:59.999Z) valem como o dia informado; instantes com hora
+    // viram o dia correspondente em America/Sao_Paulo.
+    const deData = dataCalendarioSP(params.de, 'T00:00:00.000Z');
+    const ateData = dataCalendarioSP(params.ate, 'T23:59:59.999Z');
 
     const row = await this.prisma.$queryRaw<
       Array<{
@@ -80,6 +93,7 @@ export class RelatoriosService {
         descontos: Prisma.Decimal;
         os_count: bigint;
         custo_mercadorias: Prisma.Decimal;
+        recebido: Prisma.Decimal;
       }>
     >`
       WITH receita AS (
@@ -101,8 +115,16 @@ export class RelatoriosService {
         WHERE m.tipo = 'SAIDA'
           AND m.os_id IS NOT NULL
           AND m.created_at BETWEEN ${de} AND ${ate}
+      ),
+      -- Regime de caixa: baixas de títulos (não estornadas) com data de pagamento no período.
+      -- data_pagamento é data de calendário; o período é comparado pelas datas (UTC) de de/ate.
+      recebido AS (
+        SELECT COALESCE(SUM(b.valor), 0) AS recebido
+        FROM baixas_titulo b
+        WHERE b.estornada_em IS NULL
+          AND b.data_pagamento BETWEEN ${deData}::date AND ${ateData}::date
       )
-      SELECT r.*, cp.custo_mercadorias FROM receita r, custo_pecas cp;
+      SELECT r.*, cp.custo_mercadorias, rc.recebido FROM receita r, custo_pecas cp, recebido rc;
     `;
 
     const r = row[0]!;
@@ -119,6 +141,8 @@ export class RelatoriosService {
         custoMercadorias: r.custo_mercadorias.toNumber(),
         osConcluidas: osCount,
         ticketMedio,
+        // Novo (financeiro mínimo): regime de caixa. Os campos acima seguem por OS entregue (competência).
+        recebidoNoPeriodo: r.recebido.toNumber(),
       },
     };
   }

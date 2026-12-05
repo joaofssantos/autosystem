@@ -23,6 +23,14 @@ export const ClienteSchema = z.object({
     .optional(),
   observacoes: z.string().optional(),
   ativo: z.boolean().optional(),
+  // Financeiro: com o bloqueio ligado, criar OS para o cliente com valor em atraso ACIMA do limite → 422.
+  bloqueioInadimplencia: z.boolean().optional(),
+  limiteInadimplencia: z
+    .number()
+    .min(0)
+    .max(999_999_999)
+    .refine((v) => Math.abs(Math.round(v * 100) - v * 100) < 1e-6, { message: 'Use no máximo 2 casas decimais' })
+    .optional(),
 });
 
 export type ClienteInput = z.input<typeof ClienteSchema>;

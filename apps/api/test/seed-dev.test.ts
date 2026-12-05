@@ -80,4 +80,22 @@ describe('INFRA-007 — seed de desenvolvimento idempotente', () => {
     expect(doSeed.find((v) => v.codigo === 'V02')?.status).toBe('LIVRE');
     expect(doSeed.find((v) => v.codigo === 'V03')?.status).toBe('LIVRE');
   });
+
+  it('cria (sem duplicar) as contas e formas de pagamento padrão do financeiro', async () => {
+    const formas = await app.inject({ method: 'GET', url: '/api/v1/financeiro/formas-pagamento', headers: AUTH });
+    const contas = await app.inject({ method: 'GET', url: '/api/v1/financeiro/contas', headers: AUTH });
+    expect(formas.statusCode).toBe(200);
+    expect(contas.statusCode).toBe(200);
+
+    const nomes = (json(formas).data as Array<{ nome: string }>).map((f) => f.nome);
+    for (const nome of ['Dinheiro', 'PIX', 'Cartão de Débito', 'Cartão de Crédito', 'Boleto', 'Transferência']) {
+      expect(nomes.filter((n) => n === nome), nome).toHaveLength(1);
+    }
+    const pix = (json(formas).data as Array<{ nome: string; baixaAutomatica: boolean }>).find((f) => f.nome === 'PIX');
+    expect(pix?.baixaAutomatica).toBe(true);
+
+    const nomesContas = (json(contas).data as Array<{ nome: string }>).map((c) => c.nome);
+    expect(nomesContas.filter((n) => n === 'Caixa')).toHaveLength(1);
+    expect(nomesContas.filter((n) => n === 'Conta Corrente')).toHaveLength(1);
+  });
 });

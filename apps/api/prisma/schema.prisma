@@ -32,10 +32,14 @@ model Cliente {
   createdBy   String?      @map("created_by")
   updatedBy   String?      @map("updated_by")
   deletedAt   DateTime?    @map("deleted_at")
+  // Financeiro (j-20261205-b1): bloqueio opcional de nova OS quando o valor em atraso passa do limite.
+  bloqueioInadimplencia Boolean @default(false) @map("bloqueio_inadimplencia")
+  limiteInadimplencia   Decimal @default(0) @map("limite_inadimplencia")
 
   veiculos     Veiculo[]
   ordensServico OrdemServico[]
   interacoesCrm InteracaoCrm[]
+  titulosReceber TituloReceber[]
 
   @@map("clientes")
 }
@@ -390,6 +394,8 @@ model OrdemServico {
   diagnosticos DiagnosticoIa[]
   dviToken     DviToken?
   comissoes    Comissao[]
+  pagamentos   PagamentoOs[]
+  titulosReceber TituloReceber[]
 
   @@map("ordens_servico")
 }
@@ -754,4 +760,154 @@ model Notificacao {
   usuario   Usuario   @relation(fields: [usuarioId], references: [id])
 
   @@map("notificacoes")
+}
+
+// ============================================
+// FINANCEIRO (mínimo — specs/financeiro-minimo)
+// ============================================
+
+enum TipoContaFinanceira {
+  CAIXA
+  BANCO
+}
+
+model ContaFinanceira {
+  id           String              @id @default(uuid())
+  nome         String
+  tipo         TipoContaFinanceira
+  saldoInicial Decimal             @default(0) @map("saldo_inicial")
+  ativo        Boolean             @default(true)
+  createdAt    DateTime            @default(now()) @map("created_at")
+  updatedAt    DateTime            @updatedAt @map("updated_at")
+  createdBy    String?             @map("created_by")
+  updatedBy    String?             @map("updated_by")
+  deletedAt    DateTime?           @map("deleted_at")
+
+  formasPagamento FormaPagamento[]
+  pagamentos      PagamentoOs[]
+  titulos         TituloReceber[]
+  baixas          BaixaTitulo[]
+
+  @@map("contas_financeiras")
+}
+
+enum TipoFormaPagamento {
+  DINHEIRO
+  PIX
+  DEBITO
+  CREDITO
+  BOLETO
+  TRANSFERENCIA
+  OUTRO
+}
+
+model FormaPagamento {
+  id                     String             @id @default(uuid())
+  nome                   String
+  tipo                   TipoFormaPagamento
+  contaDestinoId         String?            @map("conta_destino_id")
+  tarifa                 Decimal            @default(0) // fração 0–1 (0.035 = 3,5%)
+  maxParcelas            Int                @default(1) @map("max_parcelas")
+  diasPrimeiroVencimento Int                @default(0) @map("dias_primeiro_vencimento")
+  intervaloDias          Int                @default(30) @map("intervalo_dias")
+  baixaAutomatica        Boolean            @default(false) @map("baixa_automatica")
+  ativo                  Boolean            @default(true)
+  createdAt              DateTime           @default(now()) @map("created_at")
+  updatedAt              DateTime           @updatedAt @map("updated_at")
+  createdBy              String?            @map("created_by")
+  updatedBy              String?            @map("updated_by")
+  deletedAt              DateTime?          @map("deleted_at")
+
+  contaDestino ContaFinanceira? @relation(fields: [contaDestinoId], references: [id])
+  pagamentos   PagamentoOs[]
+  titulos      TituloReceber[]
+
+  @@map("formas_pagamento")
+}
+
+enum StatusPagamento {
+  ATIVO
+  ESTORNADO
+}
+
+model PagamentoOs {
+  id               String          @id @default(uuid())
+  ordemServicoId   String          @map("ordem_servico_id")
+  formaPagamentoId String          @map("forma_pagamento_id")
+  contaId          String?         @map("conta_id")
+  valor            Decimal
+  parcelas         Int             @default(1)
+  tarifa           Decimal         @default(0) // snapshot da forma (fração)
+  tarifaValor      Decimal         @default(0) @map("tarifa_valor")
+  efetuadoEm       DateTime        @map("efetuado_em") @db.Date
+  observacoes      String?
+  status           StatusPagamento @default(ATIVO)
+  estornadoEm      DateTime?       @map("estornado_em")
+  estornadoPor     String?         @map("estornado_por")
+  motivoEstorno    String?         @map("motivo_estorno")
+  createdAt        DateTime        @default(now()) @map("created_at")
+  updatedAt        DateTime        @updatedAt @map("updated_at")
+  createdBy        String?         @map("created_by")
+
+  ordemServico   OrdemServico     @relation(fields: [ordemServicoId], references: [id])
+  formaPagamento FormaPagamento   @relation(fields: [formaPagamentoId], references: [id])
+  conta          ContaFinanceira? @relation(fields: [contaId], references: [id])
+  titulos        TituloReceber[]
+
+  @@index([ordemServicoId])
+  @@map("pagamentos_os")
+}
+
+enum SituacaoTitulo {
+  ABERTO
+  PAGO
+  CANCELADO
+}
+
+model TituloReceber {
+  id               String         @id @default(uuid())
+  pagamentoId      String         @map("pagamento_id")
+  ordemServicoId   String         @map("ordem_servico_id")
+  clienteId        String         @map("cliente_id")
+  formaPagamentoId String         @map("forma_pagamento_id")
+  contaId          String?        @map("conta_id")
+  numeroParcela    Int            @map("numero_parcela")
+  totalParcelas    Int            @map("total_parcelas")
+  valor            Decimal
+  valorPago        Decimal        @default(0) @map("valor_pago")
+  vencimento       DateTime       @db.Date
+  pagoEm           DateTime?      @map("pago_em") @db.Date
+  situacao         SituacaoTitulo @default(ABERTO)
+  createdAt        DateTime       @default(now()) @map("created_at")
+  updatedAt        DateTime       @updatedAt @map("updated_at")
+
+  pagamento      PagamentoOs      @relation(fields: [pagamentoId], references: [id])
+  ordemServico   OrdemServico     @relation(fields: [ordemServicoId], references: [id])
+  cliente        Cliente          @relation(fields: [clienteId], references: [id])
+  formaPagamento FormaPagamento   @relation(fields: [formaPagamentoId], references: [id])
+  conta          ContaFinanceira? @relation(fields: [contaId], references: [id])
+  baixas         BaixaTitulo[]
+
+  @@index([clienteId, situacao, vencimento])
+  @@index([situacao, vencimento])
+  @@index([ordemServicoId])
+  @@map("titulos_receber")
+}
+
+model BaixaTitulo {
+  id             String    @id @default(uuid())
+  tituloId       String    @map("titulo_id")
+  contaId        String?   @map("conta_id")
+  valor          Decimal
+  dataPagamento  DateTime  @map("data_pagamento") @db.Date
+  observacoes    String?
+  estornadaEm    DateTime? @map("estornada_em")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  createdBy      String?   @map("created_by")
+
+  titulo TituloReceber    @relation(fields: [tituloId], references: [id])
+  conta  ContaFinanceira? @relation(fields: [contaId], references: [id])
+
+  @@index([dataPagamento])
+  @@map("baixas_titulo")
 }

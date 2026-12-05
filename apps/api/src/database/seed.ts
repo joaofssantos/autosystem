@@ -1,4 +1,5 @@
 import { getPrismaClient } from '../lib/prisma-tenant.js';
+import { seedFinanceiroPadrao } from '../modules/financeiro/financeiro.seed.js';
 
 async function seedTenantDefaults() {
   const schema = process.env.DATABASE_SCHEMA ?? process.env.DEV_TENANT_SCHEMA ?? 'oficina_dev';
@@ -77,6 +78,9 @@ async function seedTenantDefaults() {
     update: {},
     create: { chave: 'os_numero', valor: 0 },
   });
+
+  // Financeiro: contas (Caixa, Conta Corrente) e formas de pagamento padrão — idempotente
+  await seedFinanceiroPadrao(prisma);
 }
 
 await seedTenantDefaults();
