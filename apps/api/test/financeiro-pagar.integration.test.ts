@@ -13,6 +13,10 @@ beforeAll(async () => {
   const serverMod = await import('../src/server.js');
   app = serverMod.app;
   await app.ready();
+  // O CI só aplica as migrações: o próprio teste garante o seed padrão (idempotente).
+  const { seedFinanceiroPadrao } = await import('../src/modules/financeiro/financeiro.seed.js');
+  const { getPrismaClient } = await import('../src/lib/prisma-tenant.js');
+  await seedFinanceiroPadrao(getPrismaClient(process.env.DEV_TENANT_SCHEMA ?? 'public'), 'teste');
   const categorias = (await api.get('/api/v1/financeiro/categorias')).data;
   custoFixo = categorias.find((c: { titulo: string }) => c.titulo === 'Custo fixo').id;
 }, 30000);
