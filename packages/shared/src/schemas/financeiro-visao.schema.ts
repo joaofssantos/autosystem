@@ -16,8 +16,14 @@ export type TituloAtrasadoDTO = { id: string; descricao: string; vencimento: str
 
 /** Um lado da visão (a receber ou a pagar). */
 export type VisaoLadoDTO = {
-  /** Em aberto com vencimento no mês e anterior a hoje. */
+  /**
+   * Em aberto e vencido antes de hoje. No mês corrente: de qualquer mês; nos outros: só do mês.
+   * Igual a atrasadasNoMes + atrasadasAnteriores.
+   */
   atrasadas: string;
+  atrasadasNoMes: string;
+  /** Vencido antes do mês corrente; "0.00" nos outros meses. */
+  atrasadasAnteriores: string;
   /** Em aberto com vencimento no mês, de hoje em diante. */
   proximas: string;
   /** atrasadas + proximas. */

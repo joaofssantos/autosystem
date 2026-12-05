@@ -40,7 +40,7 @@ function nomeDoMes(mes: string) {
 
 const negativo = (v: string) => v.startsWith('-');
 
-function Valor(props: { label: string; value: string; testid: string; color?: string; to?: string }) {
+function Valor(props: { label: string; value: string; testid: string; color?: string; to?: string; dica?: string }) {
   return (
     <Box>
       <Typography variant="caption" color="text.secondary">
@@ -49,6 +49,11 @@ function Valor(props: { label: string; value: string; testid: string; color?: st
       <Typography variant="h6" fontWeight={900} color={props.color} data-testid={props.testid}>
         {formatBRL(props.value)}
       </Typography>
+      {props.dica ? (
+        <Typography variant="caption" color="text.secondary" display="block" data-testid={`${props.testid}-dica`}>
+          {props.dica}
+        </Typography>
+      ) : null}
       {props.to ? (
         <MuiLink component={Link} to={props.to} variant="caption" data-testid={`${props.testid}-link`}>
           ver lista
@@ -61,6 +66,8 @@ function Valor(props: { label: string; value: string; testid: string; color?: st
 function Lado(props: {
   titulo: string;
   realizadoLabel: string;
+  realizadoDica: string;
+  mesCorrente: boolean;
   prefixo: 'receber' | 'pagar';
   lista: string;
   dados: VisaoLadoDTO;
@@ -69,6 +76,8 @@ function Lado(props: {
 }) {
   const { dados, prefixo } = props;
   const filtrada = (status: 'ATRASADO' | 'A_VENCER') => `${props.lista}?status=${status}&de=${props.de}&ate=${props.ate}`;
+  // No mês corrente as atrasadas incluem meses anteriores, então a lista não filtra por data.
+  const atrasadas = props.mesCorrente ? `${props.lista}?status=ATRASADO` : filtrada('ATRASADO');
   return (
     <Card sx={{ borderRadius: 3, flex: 1 }} data-testid={`visao-${prefixo}`}>
       <CardContent>
@@ -76,9 +85,20 @@ function Lado(props: {
           {props.titulo}
         </Typography>
         <Stack direction="row" spacing={3} useFlexGap flexWrap="wrap">
-          <Valor label="Atrasadas" value={dados.atrasadas} testid={`visao-${prefixo}-atrasadas`} color="error.main" to={filtrada('ATRASADO')} />
+          <Valor
+            label="Atrasadas"
+            value={dados.atrasadas}
+            testid={`visao-${prefixo}-atrasadas`}
+            color="error.main"
+            to={atrasadas}
+            dica={
+              props.mesCorrente
+                ? `Deste mês: ${formatBRL(dados.atrasadasNoMes)} · De meses anteriores: ${formatBRL(dados.atrasadasAnteriores)}`
+                : undefined
+            }
+          />
           <Valor label="Próximas" value={dados.proximas} testid={`visao-${prefixo}-proximas`} to={filtrada('A_VENCER')} />
-          <Valor label={props.realizadoLabel} value={dados.realizado} testid={`visao-${prefixo}-realizado`} color="success.main" />
+          <Valor label={props.realizadoLabel} value={dados.realizado} testid={`visao-${prefixo}-realizado`} color="success.main" dica={props.realizadoDica} />
         </Stack>
 
         {dados.listaAtrasadas.length ? (
@@ -90,7 +110,7 @@ function Lado(props: {
             </Typography>
             <List dense disablePadding>
               {dados.listaAtrasadas.map((t) => (
-                <ListItemButton key={t.id} component={Link} to={filtrada('ATRASADO')} data-testid={`visao-${prefixo}-item`}>
+                <ListItemButton key={t.id} component={Link} to={atrasadas} data-testid={`visao-${prefixo}-item`}>
                   <ListItemText primary={t.descricao} secondary={`Venceu em ${formatDataCalendario(t.vencimento)}`} />
                   <Typography variant="body2" fontWeight={700}>
                     {formatBRL(t.valorAberto)}
@@ -115,6 +135,9 @@ function Contas({ v }: { v: VisaoFinanceiraDTO }) {
         </Typography>
         <Typography variant="caption" color="text.secondary">
           Saldo atual: saldo inicial + recebimentos − pagamentos registrados (não muda com o mês escolhido).
+        </Typography>
+        <Typography variant="caption" color="text.secondary" display="block">
+          Tarifas das formas de pagamento não são descontadas do saldo.
         </Typography>
         <Box sx={{ overflowX: 'auto' }}>
           <Table size="small" data-testid="visao-contas">
@@ -208,11 +231,14 @@ export function VisaoPage() {
               >
                 {formatBRL(v.resultadoPrevisto)}
               </Typography>
+              <Typography variant="caption" color="text.secondary">
+                Considera só o mês escolhido: atrasos de meses anteriores não entram.
+              </Typography>
             </CardContent>
           </Card>
           <Stack direction={{ xs: 'column', lg: 'row' }} spacing={2}>
-            <Lado titulo="A receber" realizadoLabel="Recebido no mês" prefixo="receber" lista="/financeiro/contas-receber" dados={v.receber} de={v.de} ate={v.ate} />
-            <Lado titulo="A pagar" realizadoLabel="Pago no mês" prefixo="pagar" lista="/financeiro/contas-pagar" dados={v.pagar} de={v.de} ate={v.ate} />
+            <Lado titulo="A receber" realizadoLabel="Recebido no mês (caixa)" realizadoDica="Conta pela data do pagamento." mesCorrente={v.mes === v.hoje.slice(0, 7)} prefixo="receber" lista="/financeiro/contas-receber" dados={v.receber} de={v.de} ate={v.ate} />
+            <Lado titulo="A pagar" realizadoLabel="Pago no mês (caixa)" realizadoDica="Conta pela data do pagamento, incluindo juros/desconto." mesCorrente={v.mes === v.hoje.slice(0, 7)} prefixo="pagar" lista="/financeiro/contas-pagar" dados={v.pagar} de={v.de} ate={v.ate} />
           </Stack>
           <Contas v={v} />
         </Stack>

@@ -21,6 +21,7 @@ const aberto = (s: { valor: Prisma.Decimal | null; valorPago: Prisma.Decimal | n
 
 function lado(parts: {
   atrasadas: Prisma.Decimal;
+  anteriores: Prisma.Decimal;
   proximas: Prisma.Decimal;
   realizado: Prisma.Decimal;
   qtdAtrasadas: number;
@@ -28,6 +29,8 @@ function lado(parts: {
 }): VisaoLadoDTO {
   return {
     atrasadas: fmt(parts.atrasadas),
+    atrasadasNoMes: fmt(parts.atrasadas.minus(parts.anteriores)),
+    atrasadasAnteriores: fmt(parts.anteriores),
     proximas: fmt(parts.proximas),
     emAberto: fmt(parts.atrasadas.add(parts.proximas)),
     realizado: fmt(parts.realizado),
@@ -41,12 +44,18 @@ function lado(parts: {
   };
 }
 
-/** Condições de vencimento no mês: atrasadas (< hoje) e próximas (>= hoje). */
+/**
+ * Condições de vencimento: atrasadas (< hoje) e próximas (>= hoje) do mês. No mês corrente, atrasadas
+ * pega TODO o atraso em aberto, e `anteriores` separa a parte vencida antes do mês.
+ */
 function janelas(de: string, ate: string, dataHoje: string) {
   const noMes = { gte: paraDate(de), lte: paraDate(ate) };
   const h = paraDate(dataHoje);
+  const corrente = de.slice(0, 7) === dataHoje.slice(0, 7);
   return {
-    atrasadas: { situacao: 'ABERTO' as const, AND: [{ vencimento: noMes }, { vencimento: { lt: h } }] },
+    atrasadas: { situacao: 'ABERTO' as const, AND: [{ vencimento: corrente ? {} : noMes }, { vencimento: { lt: h } }] },
+    // Fora do mês corrente não há "anteriores": o filtro vazio garante soma zero.
+    anteriores: { situacao: 'ABERTO' as const, vencimento: corrente ? { lt: paraDate(de) } : { in: [] as Date[] } },
     proximas: { situacao: 'ABERTO' as const, AND: [{ vencimento: noMes }, { vencimento: { gte: h } }] },
     noMes,
   };
@@ -58,6 +67,7 @@ const SOMA = { valor: true, valorPago: true } as const;
 async function ladoReceber(tx: Tx, de: string, ate: string, dataHoje: string) {
   const j = janelas(de, ate, dataHoje);
   const atrasadas = await tx.tituloReceber.aggregate({ where: j.atrasadas, _sum: SOMA, _count: { _all: true } });
+  const anteriores = await tx.tituloReceber.aggregate({ where: j.anteriores, _sum: SOMA });
   const proximas = await tx.tituloReceber.aggregate({ where: j.proximas, _sum: SOMA });
   const baixas = await tx.baixaTitulo.aggregate({
     where: { estornadaEm: null, dataPagamento: j.noMes },
@@ -71,6 +81,7 @@ async function ladoReceber(tx: Tx, de: string, ate: string, dataHoje: string) {
   });
   return {
     atrasadas: aberto(atrasadas._sum),
+    anteriores: aberto(anteriores._sum),
     proximas: aberto(proximas._sum),
     realizado: baixas._sum.valor ?? ZERO,
     qtdAtrasadas: atrasadas._count._all,
@@ -81,6 +92,7 @@ async function ladoReceber(tx: Tx, de: string, ate: string, dataHoje: string) {
 async function ladoPagar(tx: Tx, de: string, ate: string, dataHoje: string) {
   const j = janelas(de, ate, dataHoje);
   const atrasadas = await tx.tituloPagar.aggregate({ where: j.atrasadas, _sum: SOMA, _count: { _all: true } });
+  const anteriores = await tx.tituloPagar.aggregate({ where: j.anteriores, _sum: SOMA });
   const proximas = await tx.tituloPagar.aggregate({ where: j.proximas, _sum: SOMA });
   const baixas = await tx.baixaPagar.aggregate({
     where: { estornadaEm: null, dataPagamento: j.noMes },
@@ -89,6 +101,7 @@ async function ladoPagar(tx: Tx, de: string, ate: string, dataHoje: string) {
   const lista = await tx.tituloPagar.findMany({ where: j.atrasadas, orderBy: ORDEM, take: LIMITE_LISTA });
   return {
     atrasadas: aberto(atrasadas._sum),
+    anteriores: aberto(anteriores._sum),
     proximas: aberto(proximas._sum),
     // O que saiu da conta: abatimento + juros/taxa (ou − desconto).
     realizado: (baixas._sum.valor ?? ZERO).add(baixas._sum.ajuste ?? ZERO),
@@ -144,10 +157,10 @@ export async function visaoDoMes(prisma: PrismaClient, mes?: string, dataHoje = 
     async (tx) => {
       const receber = await ladoReceber(tx, de, ate, dataHoje);
       const pagar = await ladoPagar(tx, de, ate, dataHoje);
-      const resultado = receber.realizado
-        .add(receber.atrasadas)
-        .add(receber.proximas)
-        .minus(pagar.realizado.add(pagar.atrasadas).add(pagar.proximas));
+      // Só o mês: o atraso de meses anteriores não entra no resultado previsto.
+      const doMes = (l: typeof receber | typeof pagar) =>
+        l.realizado.add(l.atrasadas.minus(l.anteriores)).add(l.proximas);
+      const resultado = doMes(receber).minus(doMes(pagar));
       return {
         mes: alvo,
         de,

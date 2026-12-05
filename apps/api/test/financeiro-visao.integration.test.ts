@@ -120,6 +120,7 @@ beforeAll(async () => {
   await pagar(api1, a.categoriaId, 33, '2026-07-10'); // outro mês
   const p6 = await pagar(api1, a.categoriaId, 20, '2026-05-10'); // pago em maio: fora do "pago" de junho
   await baixarPagar(api1, p6, { dataPagamento: '2026-05-10', contaId: a.caixa });
+  await pagar(api1, a.categoriaId, 45, '2026-05-15', 'Atraso de maio');
 
   // ---------- Oficina B: valores que não podem aparecer em A ----------
   const b = await montar(api2);
@@ -135,28 +136,33 @@ afterAll(async () => {
 });
 
 describe('GET /financeiro/visao', () => {
-  it('mês corrente: atrasadas × próximas, recebido/pago, listas e resultado previsto', async () => {
+  it('mês corrente: todo o atraso em aberto × próximas, recebido/pago, listas e resultado previsto', async () => {
     const v = await visao(api1);
     expect(v).toMatchObject({ mes: '2026-06', de: '2026-06-01', ate: '2026-06-30', hoje: HOJE });
     expect(v.receber).toMatchObject({
-      atrasadas: '200.00', // 300 − 100
+      atrasadas: '900.00', // 200 deste mês + 700 vencidos em maio
+      atrasadasNoMes: '200.00', // 300 − 100
+      atrasadasAnteriores: '700.00',
       proximas: '750.50', // 500 + 250,50
-      emAberto: '950.50',
+      emAberto: '1650.50',
       realizado: '240.00', // 100 + 80 + 60 (baixa estornada fora)
-      qtdAtrasadas: 1,
+      qtdAtrasadas: 2,
     });
     expect(v.receber.listaAtrasadas).toEqual([
+      expect.objectContaining({ vencimento: '2026-05-31', valorAberto: '700.00' }),
       expect.objectContaining({ vencimento: '2026-06-10', valorAberto: '200.00' }),
     ]);
     expect(v.pagar).toMatchObject({
-      atrasadas: '340.00', // 250 + 90
+      atrasadas: '385.00', // 250 + 90 + 45 de maio
+      atrasadasNoMes: '340.00',
+      atrasadasAnteriores: '45.00',
       proximas: '120.00',
-      emAberto: '460.00',
+      emAberto: '505.00',
       realizado: '155.00', // 150 + 5 de juros; a estornada fica fora
-      qtdAtrasadas: 2,
+      qtdAtrasadas: 3,
     });
-    expect(v.pagar.listaAtrasadas.map((t: { descricao: string }) => t.descricao)[0]).toBe('Aluguel atrasado');
-    // (240 + 950,50) − (155 + 460)
+    expect(v.pagar.listaAtrasadas.map((t: { descricao: string }) => t.descricao)[0]).toBe('Atraso de maio');
+    // Só o mês: (240 + 950,50) − (155 + 460); o atraso de maio não entra.
     expect(v.resultadoPrevisto).toBe('575.50');
   });
 
@@ -172,9 +178,9 @@ describe('GET /financeiro/visao', () => {
 
   it('outros meses: passado é todo atrasado, futuro é todo a vencer', async () => {
     const maio = await visao(api1, '2026-05');
-    expect(maio.receber).toMatchObject({ atrasadas: '700.00', proximas: '0.00', realizado: '0.00' });
-    expect(maio.pagar).toMatchObject({ atrasadas: '0.00', proximas: '0.00', realizado: '20.00' });
-    expect(maio.resultadoPrevisto).toBe('680.00');
+    expect(maio.receber).toMatchObject({ atrasadas: '700.00', atrasadasAnteriores: '0.00', proximas: '0.00', realizado: '0.00' });
+    expect(maio.pagar).toMatchObject({ atrasadas: '45.00', proximas: '0.00', realizado: '20.00' });
+    expect(maio.resultadoPrevisto).toBe('635.00');
 
     const julho = await visao(api1, '2026-07');
     expect(julho.receber).toMatchObject({ atrasadas: '0.00', proximas: '40.00', qtdAtrasadas: 0 });
@@ -185,9 +191,13 @@ describe('GET /financeiro/visao', () => {
   });
 
   it('os totais de atrasadas batem com as listas filtradas para onde a tela leva', async () => {
-    const q = 'status=ATRASADO&de=2026-06-01&ate=2026-06-30';
-    expect((await api1.get(`/api/v1/financeiro/titulos?${q}`)).resumo.atrasado).toBe('200.00');
-    expect((await api1.get(`/api/v1/financeiro/titulos-pagar?${q}`)).resumo.atrasado).toBe('340.00');
+    // Mês corrente: lista sem filtro de data. Outros meses: lista do mês.
+    const q = 'status=ATRASADO';
+    expect((await api1.get(`/api/v1/financeiro/titulos?${q}`)).resumo.atrasado).toBe('900.00');
+    expect((await api1.get(`/api/v1/financeiro/titulos-pagar?${q}`)).resumo.atrasado).toBe('385.00');
+    const maio = `${q}&de=2026-05-01&ate=2026-05-31`;
+    expect((await api1.get(`/api/v1/financeiro/titulos?${maio}`)).resumo.atrasado).toBe('700.00');
+    expect((await api1.get(`/api/v1/financeiro/titulos-pagar?${maio}`)).resumo.atrasado).toBe('45.00');
   });
 
   it('isolamento: cada oficina vê só o próprio dinheiro', async () => {
@@ -197,7 +207,7 @@ describe('GET /financeiro/visao', () => {
     expect(b.pagar).toMatchObject({ atrasadas: '22222.00', realizado: '0.00' });
     expect(b.saldoTotal).toBe('7.00');
     expect(b.contas.map((c: { id: string }) => c.id)).not.toContain(a.contas[0].id);
-    expect(a.receber.atrasadas).toBe('200.00');
+    expect(a.receber.atrasadas).toBe('900.00');
   });
 
   it('baixa sem conta aparece à parte; conta removida com saldo continua no total', async () => {
@@ -214,6 +224,21 @@ describe('GET /financeiro/visao', () => {
     const depois = await visao(api2);
     expect(depois.contas).toEqual([expect.objectContaining({ nome: 'Caixa', removida: true, saldo: '7.00' })]);
     expect(depois.saldoTotal).toBe('7.00');
+  });
+
+  it('virada de mês: o título de 31/01 não pago aparece em atrasadas em 01/02', async () => {
+    const { visaoDoMes } = await import('../src/modules/financeiro/visao.service.js');
+    const { getPrismaClient } = await import('../src/lib/prisma-tenant.js');
+    const categoriaId = (await api2.get('/api/v1/financeiro/categorias')).data[0].id;
+    await pagar(api2, categoriaId, 31, '2027-01-31', 'Vence 31/01');
+
+    const antes = await visaoDoMes(getPrismaClient(T2), undefined, '2027-01-31');
+    expect(antes.pagar).toMatchObject({ atrasadasNoMes: '0.00', proximas: '31.00' });
+    const depois = await visaoDoMes(getPrismaClient(T2), undefined, '2027-02-01');
+    // 22222 de jun/2026 + 31 de 31/01, ambos de meses anteriores.
+    expect(depois.mes).toBe('2027-02');
+    expect(depois.pagar).toMatchObject({ atrasadas: '22253.00', atrasadasNoMes: '0.00', atrasadasAnteriores: '22253.00' });
+    expect(depois.pagar.listaAtrasadas.map((t) => t.descricao)).toContain('Vence 31/01');
   });
 
   it('mês inválido → 400; sem financeiro:read → 403', async () => {
