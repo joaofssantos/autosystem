@@ -12,6 +12,7 @@ import {
   TenantInvalidoError,
   type LeaseTenant,
 } from '../lib/prisma-tenant.js';
+import { sincronizarUsuario } from '../modules/usuarios/usuarios.sync.js';
 
 type JwtPayload = {
   sub: string;
@@ -19,11 +20,23 @@ type JwtPayload = {
   tenantSchema?: string;
   tenantId?: string;
   email?: string;
+  name?: string;
+  first_name?: string;
+  last_name?: string;
 };
 
 declare module 'fastify' {
   interface FastifyRequest {
-    user?: { id: string; role: Role; tenantSchema: string; tenantId: string; email?: string };
+    user?: {
+      id: string;
+      role: Role;
+      tenantSchema: string;
+      tenantId: string;
+      email?: string;
+      nome?: string;
+      /** Identidade vinda de um token do Clerk verificado (nunca no dev-token nem no portal). */
+      verificado?: boolean;
+    };
     tenantSchema?: string;
     prisma?: LeaseTenant['prisma'];
     /** Libera o cliente do tenant reservado por `vincularTenant` (ver registrarLiberacaoTenant). */
@@ -84,6 +97,8 @@ export async function authMiddleware(req: FastifyRequest, reply: FastifyReply) {
     tenantSchema: payload.tenantSchema ?? '',
     tenantId: payload.tenantId ?? '',
     email: payload.email,
+    nome: payload.name ?? ([payload.first_name, payload.last_name].filter(Boolean).join(' ') || undefined),
+    verificado: true,
   };
 }
 
@@ -98,6 +113,13 @@ export async function tenantMiddleware(req: FastifyRequest, reply: FastifyReply)
   }
 
   await vincularTenant(req, tenantSchema);
+
+  if (req.user?.verificado) {
+    // A sincronização não pode derrubar o request: falhou, registra e segue (tenta de novo no próximo).
+    await sincronizarUsuario(req.prisma!, tenantSchema, req.user).catch((err: unknown) => {
+      req.log.error({ err }, 'falha ao sincronizar o usuário');
+    });
+  }
 }
 
 /**

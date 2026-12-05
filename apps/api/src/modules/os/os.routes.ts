@@ -107,7 +107,7 @@ export async function osRoutes(app: FastifyInstance) {
     async (req) => {
       const params = GrupoParamsSchema.parse(req.params);
       const service = new OsService(req.prisma!);
-      return service.deletarGrupo(params.id, params.grupoId);
+      return service.deletarGrupo(params.id, params.grupoId, req.user!);
     },
   );
 
@@ -153,7 +153,7 @@ export async function osRoutes(app: FastifyInstance) {
     async (req) => {
       const params = ItemParamsSchema.parse(req.params);
       const service = new OsService(req.prisma!);
-      return service.deletarItem(params.id, params.itemId);
+      return service.deletarItem(params.id, params.itemId, req.user!);
     },
   );
 

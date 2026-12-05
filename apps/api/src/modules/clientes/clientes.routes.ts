@@ -48,7 +48,7 @@ export async function clientesRoutes(app: FastifyInstance) {
     async (req) => {
       const body = CriarClienteBodySchema.parse(req.body);
       const service = new ClienteService(req.prisma!);
-      return service.criar(body, req.user!.id);
+      return service.criar(body, req.user!.id, req.user!.role);
     },
   );
 
@@ -59,7 +59,7 @@ export async function clientesRoutes(app: FastifyInstance) {
       const params = IdParamsSchema.parse(req.params);
       const body = AtualizarClienteBodySchema.parse(req.body);
       const service = new ClienteService(req.prisma!);
-      return service.atualizar(params.id, body, req.user!.id);
+      return service.atualizar(params.id, body, req.user!.id, req.user!.role);
     },
   );
 

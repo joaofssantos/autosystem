@@ -224,14 +224,15 @@ describe('limite efetivo exposto à tela', () => {
 });
 
 describe('quem edita os limites e isolamento', () => {
-  it('oficina e usuário: só o dono; cliente: quem edita cliente; fora de 0–100 é 400', async () => {
+  it('oficina e usuário: só o dono; cliente: dono/gerente; fora de 0–100 é 400', async () => {
     for (const quem of [manager, recep, mecanico]) {
       status(await quem.raw('PUT', '/api/v1/configuracoes', { limiteDescontoPecas: 90 }), 403);
       status(await quem.raw('PUT', `/api/v1/usuarios/${recepId}/limites-desconto`, { limiteDescontoPecas: 90 }), 403);
       status(await quem.raw('GET', '/api/v1/usuarios'), 403);
     }
     const cliente = await owner.criarCliente();
-    status(await recep.raw('PUT', `/api/v1/clientes/${cliente.id}`, { limiteDescontoPecas: 7 }), 200);
+    status(await manager.raw('PUT', `/api/v1/clientes/${cliente.id}`, { limiteDescontoPecas: 7 }), 200);
+    status(await recep.raw('PUT', `/api/v1/clientes/${cliente.id}`, { limiteDescontoPecas: 8 }), 403);
     status(await mecanico.raw('PUT', `/api/v1/clientes/${cliente.id}`, { limiteDescontoPecas: 7 }), 403);
 
     status(await owner.raw('PUT', '/api/v1/configuracoes', { limiteDescontoPecas: 101 }), 400);

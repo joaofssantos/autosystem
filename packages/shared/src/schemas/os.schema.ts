@@ -61,5 +61,7 @@ export const AprovarOrcamentoSchema = z.object({
   itensAprovados: z.array(z.string().uuid()).min(1).optional(),
   /** Itens que a tela do cliente mostrava: se o orçamento mudou desde então, 409 (recarregar). */
   itensExibidos: z.array(z.string().uuid()).optional(),
+  /** `updatedAt` da OS exibida: pega mudança só de preço/quantidade/desconto (mesmo 409). */
+  versaoExibida: z.string().datetime().optional(),
 });
 export type AprovarOrcamento = z.infer<typeof AprovarOrcamentoSchema>;
