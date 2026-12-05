@@ -1,7 +1,7 @@
 import { Prisma, type PrismaClient, type StatusOs, type TipoOsItem } from '@prisma/client';
 import { buildMeta } from '@oficina/shared';
 
-import { BusinessRuleError, ConflictError, NotFoundError } from '../../lib/errors.js';
+import { BusinessRuleError, ConflictError, NotFoundError, ValidationError } from '../../lib/errors.js';
 import { EstoqueService } from '../estoque/estoque.service.js';
 import { PatioService } from '../patio/patio.service.js';
 import { NotificacaoService, buscarUsuariosPorRoles } from '../notificacoes/notificacoes.service.js';
@@ -177,7 +177,7 @@ export class OsService {
     await tx.comissao.deleteMany({ where: { ordemServicoId: osId } });
 
     const maoObraItens = await tx.osItem.findMany({
-      where: { ordemServicoId: osId, tipo: 'MAO_OBRA', funcionarioId: { not: null } },
+      where: { ordemServicoId: osId, aprovado: true, tipo: 'MAO_OBRA', funcionarioId: { not: null } },
     });
     for (const item of maoObraItens) {
       const funcionario = await tx.funcionario.findFirst({
@@ -414,6 +414,8 @@ export class OsService {
         fornecidoPeloCliente: data.fornecidoPeloCliente ?? false,
       });
 
+      const config = await tx.configuracao.findFirst({ select: { itensNascemAprovados: true } });
+
       const item = await tx.osItem.create({
         data: {
           ordemServicoId: osId,
@@ -429,6 +431,7 @@ export class OsService {
           total,
           fornecidoPeloCliente: data.fornecidoPeloCliente ?? false,
           observacoes: data.observacoes ?? null,
+          aprovado: config?.itensNascemAprovados ?? true,
         },
       });
 
@@ -509,6 +512,66 @@ export class OsService {
     return { data: { id: itemId }, message: 'Item removido' };
   }
 
+  /** Equipe aprova/reprova um item. Mesmas travas de qualquer edição de item. */
+  async alternarAprovacaoItem(osId: string, itemId: string, aprovado: boolean, userId: string) {
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await travarOs(tx, osId);
+      const os = await tx.ordemServico.findFirst({ where: { id: osId, deletedAt: null } });
+      const existing = os && (await tx.osItem.findFirst({ where: { id: itemId, ordemServicoId: osId } }));
+      if (!os || !existing) throw new NotFoundError('Item não encontrado');
+      if (os.status === 'ENTREGUE' || os.status === 'CANCELADA') {
+        throw new BusinessRuleError('Não é possível alterar itens em OS finalizada');
+      }
+      if (existing.aprovado === aprovado) return existing;
+
+      const item = await tx.osItem.update({
+        where: { id: itemId },
+        data: { aprovado, aprovadoAlteradoEm: new Date(), aprovadoPor: userId },
+      });
+      await this.recalcularTotais(osId, tx);
+      return item;
+    });
+
+    return { data: updated, message: aprovado ? 'Item aprovado' : 'Item reprovado' };
+  }
+
+  /**
+   * Aprovação do orçamento pelo cliente (portal): marca os itens e leva a OS a APROVADA numa transação só.
+   * Sem `itensAprovados`, aprova todos. Devolve quantos itens ficaram recusados.
+   */
+  async aprovarPeloCliente(osId: string, clienteId: string, itensAprovados?: string[]) {
+    return this.prisma.$transaction(async (tx) => {
+      await travarOs(tx, osId);
+      const os = await tx.ordemServico.findFirst({ where: { id: osId, clienteId, deletedAt: null } });
+      if (!os) throw new NotFoundError('OS não encontrada');
+      if (os.status !== 'AGUARDANDO_APROVACAO') throw new BusinessRuleError('OS não está aguardando aprovação');
+
+      const itens = await tx.osItem.findMany({ where: { ordemServicoId: osId }, select: { id: true, aprovado: true } });
+      const lista = new Set(itensAprovados ?? itens.map((i) => i.id));
+      const daOs = new Set(itens.map((i) => i.id));
+      if ([...lista].some((id) => !daOs.has(id))) throw new ValidationError('Item não pertence a esta OS');
+
+      const mudam = itens.filter((i) => i.aprovado !== lista.has(i.id));
+      const agora = new Date();
+      for (const aprovado of [true, false]) {
+        const ids = mudam.filter((i) => i.aprovado !== aprovado).map((i) => i.id);
+        if (!ids.length) continue;
+        await tx.osItem.updateMany({
+          where: { id: { in: ids } },
+          data: { aprovado, aprovadoAlteradoEm: agora, aprovadoPor: `cliente:${clienteId}` },
+        });
+      }
+      // Só recalcula se algo mudou: aprovar o orçamento inteiro não esbarra nas travas de pagamento.
+      if (mudam.length) await this.recalcularTotais(osId, tx);
+
+      await tx.ordemServico.update({
+        where: { id: osId },
+        data: { status: 'APROVADA', aprovadoEm: agora, updatedBy: clienteId },
+      });
+      return { recusados: itens.length - lista.size };
+    });
+  }
+
   async recalcularTotais(osId: string, tx: DbClient = this.prisma) {
     // Trava a linha da OS: leituras abaixo (desconto + itens) e a escrita do total viram atômicas frente a
     // outras mutações da mesma OS (QA j-20261205-q3: PUT desconto × POST item perdia valor).
@@ -537,6 +600,9 @@ export class OsService {
       if (!item.total.equals(nextTotal)) {
         updates.push(tx.osItem.update({ where: { id: item.id }, data: { total: nextTotal } }));
       }
+
+      // Reprovado mantém o próprio valor (exibição), mas não soma em lugar nenhum.
+      if (!item.aprovado) continue;
 
       if (item.grupoId) {
         totalsByGroup.set(item.grupoId, (totalsByGroup.get(item.grupoId) ?? toDecimal(0)).add(nextTotal));
@@ -589,7 +655,7 @@ export class OsService {
 
       const updated = await this.prisma.$transaction(async (tx) => {
         await this.travarParaTransicao(tx, osId, novoStatus);
-        const itens = await tx.osItem.findMany({ where: { ordemServicoId: osId } });
+        const itens = await tx.osItem.findMany({ where: { ordemServicoId: osId, aprovado: true } });
 
         // 1) Atualizar KM do veículo
         await tx.veiculo.update({ where: { id: os.veiculoId }, data: { km: data.kmSaida } });

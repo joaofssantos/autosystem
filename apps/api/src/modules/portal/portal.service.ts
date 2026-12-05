@@ -107,25 +107,29 @@ export class PortalService {
         status: true,
         createdAt: true,
         veiculo: { select: { placa: true, marca: true, modelo: true } },
-        itens: { select: { descricao: true, tipo: true, fornecidoPeloCliente: true } },
+        desconto: true,
+        total: true,
+        // Valores do orçamento do próprio cliente (para o total ao vivo); custo e preço unitário não saem.
+        itens: {
+          orderBy: { createdAt: 'asc' },
+          select: { id: true, descricao: true, tipo: true, fornecidoPeloCliente: true, aprovado: true, total: true },
+        },
       },
     });
     if (!os) throw new NotFoundError('OS não encontrada');
     return { data: os };
   }
 
-  async aprovarOrcamento(osId: string, clienteId: string) {
+  async aprovarOrcamento(osId: string, clienteId: string, itensAprovados?: string[]) {
     const os = await this.prisma.ordemServico.findFirst({
       where: { id: osId, clienteId, deletedAt: null },
       include: { cliente: { select: { nome: true } } },
     });
     if (!os) throw new NotFoundError('OS não encontrada');
-    if (os.status !== 'AGUARDANDO_APROVACAO') {
-      throw new BusinessRuleError('OS não está aguardando aprovação');
-    }
 
     const osService = new OsService(this.prisma);
-    await osService.transitarStatus(osId, { novoStatus: 'APROVADA' }, clienteId);
+    const { recusados } = await osService.aprovarPeloCliente(osId, clienteId, itensAprovados);
+    const aviso = recusados ? ` (${recusados} ${recusados === 1 ? 'item recusado' : 'itens recusados'})` : '';
 
     const destinatarios = await buscarUsuariosPorRoles(this.prisma, ['OWNER', 'MANAGER', 'RECEPTIONIST']);
     const notif = new NotificacaoService(this.prisma);
@@ -135,7 +139,7 @@ export class PortalService {
           usuarioId,
           tipo: 'ORCAMENTO_APROVADO',
           titulo: 'Orçamento aprovado pelo cliente',
-          mensagem: `OS #${os.numero} — ${os.cliente.nome}`,
+          mensagem: `OS #${os.numero} — ${os.cliente.nome}${aviso}`,
           link: `/os/${os.id}`,
         }),
       ),

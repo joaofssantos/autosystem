@@ -5,7 +5,7 @@ import rateLimit from '@fastify/rate-limit';
 import { Prisma } from '@prisma/client';
 import { ZodError } from 'zod';
 
-import { BusinessRuleError, ConflictError, ForbiddenError, TooManyRequestsError, NotFoundError } from './lib/errors.js';
+import { BusinessRuleError, ConflictError, ForbiddenError, TooManyRequestsError, NotFoundError, ValidationError } from './lib/errors.js';
 import { env } from './lib/env.js';
 import { TenantInvalidoError } from './lib/prisma-tenant.js';
 import { registrarLiberacaoTenant } from './middleware/tenant.middleware.js';
@@ -61,6 +61,10 @@ app.setErrorHandler((err, req, reply) => {
     return reply.status(400).send({
       error: { code: 'VALIDATION_ERROR', message: 'Erro de validação', details: err.flatten() },
     });
+  }
+
+  if (err instanceof ValidationError) {
+    return reply.status(400).send({ error: { code: err.code, message: err.message } });
   }
 
   if (err instanceof NotFoundError) {

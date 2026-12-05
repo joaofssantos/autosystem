@@ -1,6 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
+import { AprovacaoItemSchema } from '@oficina/shared';
+
 import { authMiddleware, requirePermission, tenantMiddleware } from '../../middleware/tenant.middleware.js';
 import { OsService } from './os.service.js';
 import { invalidateDashboardCache } from '../dashboard/dashboard.cache.js';
@@ -119,6 +121,20 @@ export async function osRoutes(app: FastifyInstance) {
       const body = AtualizarItemBodySchema.parse(req.body);
       const service = new OsService(req.prisma!);
       return service.atualizarItem(params.id, params.itemId, body, req.user!.id);
+    },
+  );
+
+  app.patch(
+    '/os/:id/itens/:itemId/aprovacao',
+    { preHandler: [authMiddleware, tenantMiddleware, requirePermission('os:write')] },
+    async (req) => {
+      const params = ItemParamsSchema.parse(req.params);
+      const body = AprovacaoItemSchema.parse(req.body);
+      const service = new OsService(req.prisma!);
+      const res = await service.alternarAprovacaoItem(params.id, params.itemId, body.aprovado, req.user!.id);
+      // Em OS pronta a comissão é regerada.
+      await invalidateRelatorioCache(req.tenantSchema!);
+      return res;
     },
   );
 

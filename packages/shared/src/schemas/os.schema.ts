@@ -52,3 +52,12 @@ export const TransitarStatusSchema = z.object({
 
 export type TransitarStatusInput = z.input<typeof TransitarStatusSchema>;
 export type TransitarStatus = z.infer<typeof TransitarStatusSchema>;
+
+export const AprovacaoItemSchema = z.object({ aprovado: z.boolean() });
+export type AprovacaoItem = z.infer<typeof AprovacaoItemSchema>;
+
+/** Portal: sem a lista aprova todos; com a lista, os itens fora dela ficam reprovados. */
+export const AprovarOrcamentoSchema = z.object({
+  itensAprovados: z.array(z.string().uuid()).min(1).optional(),
+});
+export type AprovarOrcamento = z.infer<typeof AprovarOrcamentoSchema>;

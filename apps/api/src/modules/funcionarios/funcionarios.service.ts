@@ -80,7 +80,7 @@ export class FuncionarioService {
         where: {
           deletedAt: null,
           status: { in: [...OS_ATIVAS] },
-          itens: { some: { funcionarioId: id } },
+          itens: { some: { funcionarioId: id, aprovado: true } },
         },
       }),
       this.prisma.ordemServico.count({
@@ -91,7 +91,7 @@ export class FuncionarioService {
             gte: start,
             lt: end,
           },
-          itens: { some: { funcionarioId: id } },
+          itens: { some: { funcionarioId: id, aprovado: true } },
         },
       }),
     ]);
