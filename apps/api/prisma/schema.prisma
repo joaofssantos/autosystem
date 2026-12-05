@@ -43,6 +43,7 @@ model Cliente {
   ordensServico OrdemServico[]
   interacoesCrm InteracaoCrm[]
   titulosReceber TituloReceber[]
+  agendamentos   Agendamento[]
 
   @@map("clientes")
 }
@@ -73,6 +74,7 @@ model Veiculo {
 
   cliente       Cliente        @relation(fields: [clienteId], references: [id])
   ordensServico OrdemServico[]
+  agendamentos  Agendamento[]
 
   @@map("veiculos")
 }
@@ -403,6 +405,7 @@ model OrdemServico {
   comissoes    Comissao[]
   pagamentos   PagamentoOs[]
   titulosReceber TituloReceber[]
+  agendamentos     Agendamento[]
 
   @@map("ordens_servico")
 }
@@ -1071,4 +1074,38 @@ model BaixaPagar {
   @@index([dataPagamento])
   @@index([tituloId])
   @@map("baixas_pagar")
+}
+
+// ============================================
+// AGENDA (W1-9)
+// ============================================
+
+enum SituacaoAgendamento {
+  ABERTO
+  REALIZADO
+  CANCELADO
+}
+
+model Agendamento {
+  id             String              @id @default(uuid())
+  inicio         DateTime
+  duracaoMin     Int                 @default(60) @map("duracao_min")
+  clienteId      String              @map("cliente_id")
+  veiculoId      String?             @map("veiculo_id")
+  descricao      String?
+  situacao       SituacaoAgendamento @default(ABERTO)
+  ordemServicoId String?             @map("ordem_servico_id")
+  createdAt      DateTime            @default(now()) @map("created_at")
+  updatedAt      DateTime            @updatedAt @map("updated_at")
+  createdBy      String?             @map("created_by")
+  updatedBy      String?             @map("updated_by")
+  deletedAt      DateTime?           @map("deleted_at")
+
+  cliente      Cliente       @relation(fields: [clienteId], references: [id])
+  veiculo      Veiculo?      @relation(fields: [veiculoId], references: [id])
+  ordemServico OrdemServico? @relation(fields: [ordemServicoId], references: [id])
+
+  @@index([inicio])
+  @@index([situacao, inicio])
+  @@map("agendamentos")
 }

@@ -22,6 +22,10 @@ export const PERMISSIONS = {
   'estoque:write': ['owner', 'manager'],
   'estoque:delete': ['owner'],
 
+  // Agenda
+  'agenda:read': ['owner', 'manager', 'receptionist', 'mechanic'],
+  'agenda:write': ['owner', 'manager', 'receptionist'],
+
   // Pátio
   'patio:read': ['owner', 'manager', 'receptionist', 'mechanic'],
   'patio:write': ['owner', 'manager', 'receptionist'],

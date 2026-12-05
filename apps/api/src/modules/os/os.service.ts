@@ -146,13 +146,13 @@ export class OsService {
   }
 
   /** Bloqueio opcional por inadimplência (configurado no cliente): atraso ACIMA do limite → 422. */
-  private async verificarInadimplencia(clienteId: string) {
-    const cliente = await this.prisma.cliente.findFirst({
+  private async verificarInadimplencia(clienteId: string, db: DbClient) {
+    const cliente = await db.cliente.findFirst({
       where: { id: clienteId, deletedAt: null },
       select: { bloqueioInadimplencia: true, limiteInadimplencia: true },
     });
     if (!cliente?.bloqueioInadimplencia) return;
-    const atrasado = await valorAtrasadoCliente(this.prisma, clienteId);
+    const atrasado = await valorAtrasadoCliente(db, clienteId);
     if (atrasado.gt(cliente.limiteInadimplencia)) {
       throw new BusinessRuleError(
         `Não é possível criar a OS: o cliente está inadimplente em ${brl(atrasado)}, ` +
@@ -236,60 +236,62 @@ export class OsService {
   }
 
   async criar(data: CriarOsBody, userId: string) {
-    await this.verificarInadimplencia(data.clienteId);
-
-    const created = await this.prisma.$transaction(async (tx) => {
-      const { numero } = await this.nextOsNumero(tx);
-
-      const os = await tx.ordemServico.create({
-        data: {
-          numero,
-          clienteId: data.clienteId,
-          veiculoId: data.veiculoId,
-          kmEntrada: data.kmEntrada,
-          previsaoEntrega: data.previsaoEntrega ? new Date(data.previsaoEntrega) : null,
-          descricaoCliente: data.descricaoCliente ?? null,
-          observacoes: data.observacoes ?? null,
-          status: 'ABERTA',
-          createdBy: userId,
-          desconto: toDecimal(0),
-        },
-      });
-
-      if (data.vagaId) {
-        const patio = new PatioService(tx);
-        await patio.criarAlocacao({
-          vagaId: data.vagaId,
-          ordemServicoId: os.id,
-          funcionarioId: data.funcionarioId,
-        });
-      }
-
-      if (data.funcionarioId) {
-        const usuario = await tx.usuario.findFirst({
-          where: { deletedAt: null, ativo: true, funcionarioId: data.funcionarioId },
-          select: { id: true },
-        });
-        if (usuario) {
-          const veiculo = await tx.veiculo.findFirst({
-            where: { id: os.veiculoId, deletedAt: null },
-            select: { placa: true },
-          });
-          const notif = new NotificacaoService(tx);
-          await notif.criar({
-            usuarioId: usuario.id,
-            tipo: 'OS_ALOCADA',
-            titulo: 'Nova OS alocada para você',
-            mensagem: `OS #${os.numero} — ${veiculo?.placa ?? ''}`.trim(),
-            link: `/os/${os.id}`,
-          });
-        }
-      }
-
-      return os;
-    });
+    const created = await this.prisma.$transaction((tx) => this.criarNaTransacao(tx, data, userId));
 
     return { data: created, message: 'OS criada com sucesso' };
+  }
+
+  /** Criação da OS dentro de uma transação já aberta (usada também por "Abrir OS" da agenda). */
+  async criarNaTransacao(tx: Prisma.TransactionClient, data: CriarOsBody, userId: string) {
+    await this.verificarInadimplencia(data.clienteId, tx);
+    const { numero } = await this.nextOsNumero(tx);
+
+    const os = await tx.ordemServico.create({
+      data: {
+        numero,
+        clienteId: data.clienteId,
+        veiculoId: data.veiculoId,
+        kmEntrada: data.kmEntrada,
+        previsaoEntrega: data.previsaoEntrega ? new Date(data.previsaoEntrega) : null,
+        descricaoCliente: data.descricaoCliente ?? null,
+        observacoes: data.observacoes ?? null,
+        status: 'ABERTA',
+        createdBy: userId,
+        desconto: toDecimal(0),
+      },
+    });
+
+    if (data.vagaId) {
+      const patio = new PatioService(tx);
+      await patio.criarAlocacao({
+        vagaId: data.vagaId,
+        ordemServicoId: os.id,
+        funcionarioId: data.funcionarioId,
+      });
+    }
+
+    if (data.funcionarioId) {
+      const usuario = await tx.usuario.findFirst({
+        where: { deletedAt: null, ativo: true, funcionarioId: data.funcionarioId },
+        select: { id: true },
+      });
+      if (usuario) {
+        const veiculo = await tx.veiculo.findFirst({
+          where: { id: os.veiculoId, deletedAt: null },
+          select: { placa: true },
+        });
+        const notif = new NotificacaoService(tx);
+        await notif.criar({
+          usuarioId: usuario.id,
+          tipo: 'OS_ALOCADA',
+          titulo: 'Nova OS alocada para você',
+          mensagem: `OS #${os.numero} — ${veiculo?.placa ?? ''}`.trim(),
+          link: `/os/${os.id}`,
+        });
+      }
+    }
+
+    return os;
   }
 
   async atualizar(id: string, data: AtualizarOsBody, quem: QuemGrava) {
@@ -473,15 +475,18 @@ export class OsService {
     const existing = await this.prisma.osItem.findFirst({ where: { id: itemId, ordemServicoId: osId } });
     if (!existing) throw new NotFoundError('Item não encontrado');
 
+    // Trocar o tipo mexe em estoque e comissão: o caminho é remover o item e incluir de novo.
+    if (data.tipo && data.tipo !== existing.tipo) {
+      throw new ValidationError('Não é possível trocar o tipo do item: remova-o e inclua de novo');
+    }
+
     const updated = await this.prisma.$transaction(async (tx) => {
       await travarOs(tx, osId);
       let precoUnitario: Prisma.Decimal | undefined;
 
-      if (data.tipo === 'PECA' || existing.tipo === 'PECA') {
-        if (existing.tipo === 'PECA') {
-          // mantém snapshot do preço da peça, não recalcula pelo produto atual
-          precoUnitario = existing.precoUnitario;
-        }
+      if (existing.tipo === 'PECA') {
+        // mantém snapshot do preço da peça, não recalcula pelo produto atual
+        precoUnitario = existing.precoUnitario;
       }
 
       if (data.tipo === 'MAO_OBRA' && data.precoUnitario !== undefined) {
@@ -492,9 +497,8 @@ export class OsService {
       const desconto = data.desconto !== undefined ? toDecimal(data.desconto) : existing.desconto;
       const fornecidoPeloCliente =
         data.fornecidoPeloCliente !== undefined ? data.fornecidoPeloCliente : existing.fornecidoPeloCliente;
-      const tipo = (data.tipo ?? existing.tipo) as TipoOsItem;
 
-      // Checa quando o desconto muda ou a peça passa a ser cobrada. O tipo é o GRAVADO (este PUT não o altera).
+      // Checa quando o desconto muda ou a peça passa a ser cobrada.
       const passaASerCobrada = existing.tipo === 'PECA' && existing.fornecidoPeloCliente && !fornecidoPeloCliente;
       if (!desconto.equals(existing.desconto) || passaASerCobrada) {
         const os = await tx.ordemServico.findUniqueOrThrow({ where: { id: osId } });
@@ -506,7 +510,7 @@ export class OsService {
       }
 
       const total = computeItemTotal({
-        tipo,
+        tipo: existing.tipo,
         precoUnitario: precoUnitario ?? existing.precoUnitario,
         quantidade,
         desconto,
