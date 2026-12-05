@@ -33,35 +33,40 @@ export class RelatoriosService {
         total_comissoes: Prisma.Decimal;
       }>
     >`
-      WITH base AS (
+      WITH itens AS (
+        -- Só itens de OS entregue/faturada no período (INNER JOIN: OS fora do filtro não soma).
         SELECT
-          f.id,
-          f.nome,
-          os.id as os_id,
-          i.total as item_total,
-          i.tipo as item_tipo,
-          c.valor_calculado as comissao_valor
-        FROM funcionarios f
-        LEFT JOIN os_itens i ON i.funcionario_id = f.id
-        LEFT JOIN ordens_servico os ON os.id = i.ordem_servico_id
-          AND (os.status = 'ENTREGUE' OR os.faturada_em IS NOT NULL)
+          i.funcionario_id,
+          COUNT(DISTINCT os.id) AS total_os,
+          SUM(i.total) AS receita_total,
+          SUM(CASE WHEN i.tipo = 'MAO_OBRA' THEN i.total ELSE 0 END) AS receita_mao_obra
+        FROM os_itens i
+        JOIN ordens_servico os ON os.id = i.ordem_servico_id
+        WHERE (os.status = 'ENTREGUE' OR os.faturada_em IS NOT NULL)
           AND os.status <> 'CANCELADA'
           AND COALESCE(os.faturada_em, os.entregue_em) BETWEEN ${de} AND ${ate}
           AND os.deleted_at IS NULL
-        LEFT JOIN comissoes c ON c.funcionario_id = f.id
-          AND c.created_at BETWEEN ${de} AND ${ate}
-        WHERE f.deleted_at IS NULL
-          AND (${funcionarioId}::uuid IS NULL OR f.id = ${funcionarioId}::uuid)
+        GROUP BY i.funcionario_id
+      ),
+      comissoes_periodo AS (
+        -- Agregadas à parte: juntar linha a linha com os itens multiplicaria os dois lados.
+        SELECT funcionario_id, SUM(valor_calculado) AS total_comissoes
+        FROM comissoes
+        WHERE created_at BETWEEN ${de} AND ${ate}
+        GROUP BY funcionario_id
       )
       SELECT
-        id,
-        nome,
-        COUNT(DISTINCT os_id) AS total_os,
-        COALESCE(SUM(item_total), 0) AS receita_total,
-        COALESCE(SUM(CASE WHEN item_tipo = 'MAO_OBRA' THEN item_total ELSE 0 END), 0) AS receita_mao_obra,
-        COALESCE(SUM(comissao_valor), 0) AS total_comissoes
-      FROM base
-      GROUP BY id, nome
+        f.id,
+        f.nome,
+        COALESCE(itens.total_os, 0) AS total_os,
+        COALESCE(itens.receita_total, 0) AS receita_total,
+        COALESCE(itens.receita_mao_obra, 0) AS receita_mao_obra,
+        COALESCE(c.total_comissoes, 0) AS total_comissoes
+      FROM funcionarios f
+      LEFT JOIN itens ON itens.funcionario_id = f.id
+      LEFT JOIN comissoes_periodo c ON c.funcionario_id = f.id
+      WHERE f.deleted_at IS NULL
+        AND (${funcionarioId}::text IS NULL OR f.id = ${funcionarioId}::text)
       ORDER BY receita_total DESC;
     `;
 
@@ -242,7 +247,7 @@ export class RelatoriosService {
           AND m.tipo = 'SAIDA'
           AND m.created_at BETWEEN ${de} AND ${ate}
         WHERE p.deleted_at IS NULL AND p.ativo = true
-          AND (${categoria}::text IS NULL OR p.categoria = ${categoria}::text)
+          AND (${categoria}::text IS NULL OR p.categoria::text = ${categoria}::text)
         GROUP BY p.id, p.nome, p.categoria, p.estoque
       )
       SELECT * FROM giro

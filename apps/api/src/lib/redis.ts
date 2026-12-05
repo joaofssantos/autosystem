@@ -9,6 +9,8 @@ export const redis = new Redis(env.REDIS_URL, {
 
 export const CACHE_KEYS = {
   veiculoPesquisa: (placa: string) => `veiculo_pesquisa:${placa}`,
+  // Global (sem prefixo de oficina) de propósito: guarda só o resultado da consulta externa da
+  // placa/FIPE (`DadosTecnicos` do job pesquisa-veiculo). Nunca grave aqui dado de uma oficina.
   veiculoByPlaca: (placa: string) => `veiculo:${placa}`,
 } as const;
 

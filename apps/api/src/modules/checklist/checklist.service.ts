@@ -272,11 +272,11 @@ export class ChecklistService {
     return { data: updated, message: 'Checklist concluído' };
   }
 
-  async salvarAssinatura(checklistId: string, base64: string) {
+  async salvarAssinatura(checklistId: string, base64: string, tenantSchema: string) {
     const checklist = await this.prisma.checklist.findFirst({ where: { id: checklistId } });
     if (!checklist) throw new NotFoundError('Checklist não encontrado');
 
-    const key = randomKey(`checklists/${checklistId}/assinaturas`, 'png');
+    const key = randomKey(`checklists/${tenantSchema}/${checklistId}/assinaturas`, 'png');
     const body = parseBase64Png(base64);
     const { fileUrl } = await uploadObject({ key, contentType: 'image/png', body });
 
@@ -288,10 +288,10 @@ export class ChecklistService {
     return { data: updated, message: 'Assinatura salva' };
   }
 
-  async gerarUploadUrl(data: UploadUrlBody) {
+  async gerarUploadUrl(data: UploadUrlBody, tenantSchema: string) {
     const safeFilename = data.filename.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const ext = safeFilename.split('.').pop()?.toLowerCase() ?? 'jpg';
-    const key = randomKey('checklists/uploads', ext);
+    const ext = safeFilename.split('.').pop()?.toLowerCase() || 'jpg';
+    const key = randomKey(`checklists/${tenantSchema}/uploads`, ext);
     return { data: await gerarPresignedUrl(key, data.contentType) };
   }
 

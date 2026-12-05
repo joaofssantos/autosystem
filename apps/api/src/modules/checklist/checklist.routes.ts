@@ -121,7 +121,7 @@ export async function checklistRoutes(app: FastifyInstance) {
     async (req) => {
       const body = UploadUrlBodySchema.parse(req.body);
       const service = new ChecklistService(req.prisma!);
-      return service.gerarUploadUrl(body);
+      return service.gerarUploadUrl(body, req.tenantSchema!);
     },
   );
 
@@ -175,7 +175,7 @@ export async function checklistRoutes(app: FastifyInstance) {
       const params = OsChecklistIdParamsSchema.parse(req.params);
       const body = AssinarBodySchema.parse(req.body);
       const service = new ChecklistService(req.prisma!);
-      return service.salvarAssinatura(params.id, body.assinaturaBase64);
+      return service.salvarAssinatura(params.id, body.assinaturaBase64, req.tenantSchema!);
     },
   );
 

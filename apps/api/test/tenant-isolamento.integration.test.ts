@@ -10,16 +10,17 @@ import { migrar } from './helpers/tenants.js';
 // mesmo (o CI só migra o `public`).
 
 // Token de teste "teste:<papel>:<schema>" vira o payload do Clerk (o login real fica fora do escopo).
-vi.mock('@clerk/fastify', () => ({
-  clerkClient: {
-    async verifyToken(token: string) {
-      const [prefixo, role, ...resto] = String(token).split(':');
-      if (prefixo !== 'teste') throw new Error('token inválido (stub de teste)');
-      const schema = resto.join(':');
-      return { sub: `teste-${role}-${schema}`, role, tenantSchema: schema, tenantId: schema };
-    },
+vi.mock('@clerk/backend', () => ({
+  async verifyToken(token: string) {
+    const [prefixo, role, ...resto] = String(token).split(':');
+    if (prefixo !== 'teste') throw new Error('token inválido (stub de teste)');
+    const schema = resto.join(':');
+    return { sub: `teste-${role}-${schema}`, role, tenantSchema: schema, tenantId: schema };
   },
 }));
+
+// O verificador está simulado acima; o middleware só exige alguma chave configurada.
+process.env.CLERK_JWT_KEY = 'chave-falsa-de-teste';
 
 const T1 = 'tenant_iso_a';
 const T2 = 'tenant_iso_b';

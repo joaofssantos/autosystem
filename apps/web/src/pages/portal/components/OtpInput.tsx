@@ -6,10 +6,13 @@ export function OtpInput(props: { onComplete: (otp: string) => void; disabled?: 
   const refs = useRef<Array<HTMLInputElement | null>>([]);
 
   const otp = useMemo(() => values.join(''), [values]);
+  // O callback fica em ref: o pai recria a função a cada render e isso não pode reenviar o código.
+  const onComplete = useRef(props.onComplete);
+  onComplete.current = props.onComplete;
 
   useEffect(() => {
-    if (otp.length === 6 && /^\d{6}$/.test(otp)) props.onComplete(otp);
-  }, [otp, props]);
+    if (/^\d{6}$/.test(otp)) onComplete.current(otp);
+  }, [otp]);
 
   const onChangeAt = (idx: number, v: string) => {
     const digit = v.replace(/\D/g, '').slice(-1);
@@ -38,6 +41,7 @@ export function OtpInput(props: { onComplete: (otp: string) => void; disabled?: 
         {values.map((v, idx) => (
           <TextField
             key={idx}
+            autoFocus={idx === 0}
             inputRef={(el) => {
               refs.current[idx] = el;
             }}

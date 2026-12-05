@@ -5,10 +5,10 @@ import rateLimit from '@fastify/rate-limit';
 import { Prisma } from '@prisma/client';
 import { ZodError } from 'zod';
 
-import { BusinessRuleError, ConflictError, ForbiddenError, NotFoundError } from './lib/errors.js';
+import { BusinessRuleError, ConflictError, ForbiddenError, TooManyRequestsError, NotFoundError } from './lib/errors.js';
 import { env } from './lib/env.js';
 import { TenantInvalidoError } from './lib/prisma-tenant.js';
-import { liberarTenantDaRequisicao } from './middleware/tenant.middleware.js';
+import { registrarLiberacaoTenant } from './middleware/tenant.middleware.js';
 import { clientesRoutes } from './modules/clientes/clientes.routes.js';
 import { veiculosRoutes } from './modules/veiculos/veiculos.routes.js';
 import { funcionariosRoutes } from './modules/funcionarios/funcionarios.routes.js';
@@ -54,7 +54,7 @@ await app.register(cors, {
 await app.register(rateLimit, { max: env.RATE_LIMIT_MAX, timeWindow: '1 minute' });
 
 // Devolve ao cache o cliente do tenant reservado pela requisição (ver vincularTenant).
-app.addHook('onResponse', liberarTenantDaRequisicao);
+registrarLiberacaoTenant(app);
 
 app.setErrorHandler((err, req, reply) => {
   if (err instanceof ZodError) {
@@ -69,6 +69,10 @@ app.setErrorHandler((err, req, reply) => {
 
   if (err instanceof BusinessRuleError) {
     return reply.status(422).send({ error: { code: 'BUSINESS_RULE', message: err.message } });
+  }
+
+  if (err instanceof TooManyRequestsError) {
+    return reply.status(429).send({ error: { code: err.code, message: err.message } });
   }
 
   if (err instanceof ForbiddenError) {
