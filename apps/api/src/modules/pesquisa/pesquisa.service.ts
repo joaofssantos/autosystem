@@ -43,9 +43,11 @@ export class PesquisaService {
     return { data: { jobId: job.id } };
   }
 
-  async statusJob(jobId: string): Promise<{ data: StatusJobResult }> {
+  /** Status de um job de pesquisa — só da própria oficina (ids sequenciais numa fila compartilhada). */
+  async statusJob(jobId: string, tenantSchema: string): Promise<{ data: StatusJobResult }> {
     const id = String(jobId);
-    const job = await pesquisaVeiculoQueue.getJob(id);
+    const encontrado = await pesquisaVeiculoQueue.getJob(id);
+    const job = encontrado && encontrado.data.tenantSchema === tenantSchema ? encontrado : undefined;
 
     if (!job) {
       // Compatibilidade: permite consultar via cache direto, usando jobId "placa:ABC1234"

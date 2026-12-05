@@ -316,6 +316,52 @@ describe('jobs iteram todos os tenants', () => {
   });
 });
 
+// B2 (rodada 2): os ids de job do BullMQ são sequenciais — o status de um job de outra oficina não
+// pode ser lido (404, como se não existisse), e o export financeiro exige permissão financeira.
+describe('status de jobs não vaza entre oficinas', () => {
+  const comPapel = (role: string, schema: string) =>
+    makeApi(() => app, { authorization: `Bearer teste:${role}:${schema}` });
+
+  it('exportação de relatório: outra oficina recebe 404; papel sem permissão financeira recebe 403', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v1/relatorios/exportar',
+      headers: { authorization: `Bearer teste:owner:${T1}` },
+      payload: { tipo: 'financeiro', filtros: { dataInicio: addDias(hoje(), -30), dataFim: hoje() } },
+    });
+    expect(res.statusCode, res.payload).toBe(200);
+    const jobId = json(res).data.jobId as string;
+    const url = `/api/v1/relatorios/exportar/${jobId}`;
+
+    const outra = await comPapel('owner', T2).raw('GET', url);
+    expect(outra.statusCode, outra.payload).toBe(404);
+
+    const recepcao = await comPapel('receptionist', T1).raw('GET', url);
+    expect(recepcao.statusCode, recepcao.payload).toBe(403);
+
+    const dono = await api1.raw('GET', url);
+    expect(dono.statusCode, dono.payload).toBe(200);
+  });
+
+  it('pesquisa de placa: outra oficina recebe 404 no status do job', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v1/pesquisa/placa',
+      headers: { authorization: `Bearer teste:owner:${T1}` },
+      payload: { placa: 'ABC1D23' },
+    });
+    expect(res.statusCode, res.payload).toBe(202);
+    const jobId = json(res).data.jobId as string;
+    const url = `/api/v1/pesquisa/placa/${jobId}/status`;
+
+    const outra = await api2.raw('GET', url);
+    expect(outra.statusCode, outra.payload).toBe(404);
+
+    const dono = await api1.raw('GET', url);
+    expect(dono.statusCode, dono.payload).toBe(200);
+  });
+});
+
 // Sanidade do helper: o tenant de dev (dev-token) continua funcionando.
 describe('dev local', () => {
   it('dev-token segue no DEV_TENANT_SCHEMA', async () => {
