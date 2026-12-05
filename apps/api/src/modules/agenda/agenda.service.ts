@@ -68,13 +68,13 @@ export class AgendaService {
 
   async atrasados() {
     const agora = new Date();
-    const data = await this.prisma.agendamento.findMany({
-      where: { deletedAt: null, situacao: 'ABERTO', inicio: { lt: agora } },
-      orderBy: { inicio: 'asc' },
-      take: 100,
-      include: INCLUDE,
-    });
-    return { data: data.map((a) => dto(a, agora)) };
+    const where = { deletedAt: null, situacao: 'ABERTO' as const, inicio: { lt: agora } };
+    const [data, total] = await Promise.all([
+      this.prisma.agendamento.findMany({ where, orderBy: { inicio: 'asc' }, take: 100, include: INCLUDE }),
+      this.prisma.agendamento.count({ where }),
+    ]);
+    // A lista é cortada em 100; o total diz quantos existem.
+    return { data: data.map((a) => dto(a, agora)), meta: { total } };
   }
 
   async buscar(id: string) {

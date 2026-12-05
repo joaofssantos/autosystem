@@ -203,6 +203,8 @@ model Produto {
   unidade       String           @default("UN")
   precoCompra   Decimal          @default(0) @map("preco_compra")
   precoVenda    Decimal          @default(0) @map("preco_venda")
+  // Lucro padrão em % (W1-12); nulo = preço sempre manual.
+  lucroPadrao   Decimal?         @map("lucro_padrao") @db.Decimal(6, 2)
   estoque       Decimal          @default(0)
   estoqueMinimo Decimal          @default(0) @map("estoque_minimo")
   localizacao   String?
@@ -731,6 +733,11 @@ enum Role {
 // CONFIGURAÇÕES DO TENANT
 // ============================================
 
+enum MetodoPreco {
+  MARGEM
+  MARKUP
+}
+
 model Configuracao {
   id              String   @id @default(uuid())
   nomeOficina     String   @map("nome_oficina")
@@ -760,6 +767,7 @@ model Configuracao {
   // Limite de desconto em % (0–100); nulo = sem limite nesta fonte (W1-8).
   limiteDescontoPecas    Decimal? @map("limite_desconto_pecas") @db.Decimal(5, 2)
   limiteDescontoServicos Decimal? @map("limite_desconto_servicos") @db.Decimal(5, 2)
+  metodoPreco     MetodoPreco @default(MARGEM) @map("metodo_preco")
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
   updatedBy       String?  @map("updated_by")
