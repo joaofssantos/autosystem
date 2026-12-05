@@ -1,4 +1,4 @@
-import type { ApiItemResponse, ApiMutationResponse } from '@oficina/shared';
+import type { ApiItemResponse, ApiMutationResponse, MetodoPreco } from '@oficina/shared';
 import { api } from '../lib/api.js';
 
 export type Configuracao = {
@@ -28,6 +28,7 @@ export type Configuracao = {
   itensNascemAprovados?: boolean;
   limiteDescontoPecas?: string | number | null;
   limiteDescontoServicos?: string | number | null;
+  metodoPreco?: MetodoPreco;
   updatedAt?: string;
 };
 

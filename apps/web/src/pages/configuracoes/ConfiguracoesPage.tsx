@@ -23,6 +23,7 @@ import { FinanceiroConfigPanel } from './components/FinanceiroConfigPanel.js';
 import { useCan } from '../../lib/permissions.js';
 import { IntegracaoStatus } from './components/IntegracaoStatus.js';
 import { LogoUploader } from './components/LogoUploader.js';
+import { MetodoPrecoSection } from './components/MetodoPrecoSection.js';
 import { LimitesDescontoSection } from './components/LimitesDescontoSection.js';
 import { TemplateEditor } from './components/TemplateEditor.js';
 
@@ -212,6 +213,7 @@ export function ConfiguracoesPage() {
             }
             label="Itens nascem aprovados (desligado: item novo na OS começa reprovado, fora do total, até ser aprovado)"
           />
+          <MetodoPrecoSection />
           {canConfig ? (
             <>
               <Divider />

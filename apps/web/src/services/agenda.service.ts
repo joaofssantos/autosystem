@@ -11,7 +11,8 @@ const url = '/api/v1/agenda';
 
 export const listarAgenda = async (de: string, ate: string) =>
   (await api.get<{ data: AgendamentoDto[] }>(url, { params: { de, ate } })).data.data;
-export const listarAtrasados = async () => (await api.get<{ data: AgendamentoDto[] }>(`${url}/atrasados`)).data.data;
+export const listarAtrasados = async () =>
+  (await api.get<{ data: AgendamentoDto[]; meta: { total: number } }>(`${url}/atrasados`)).data;
 export const criarAgendamento = async (data: CriarAgendamentoInput) => (await api.post(url, data)).data;
 export const atualizarAgendamento = async (id: string, data: AtualizarAgendamento) =>
   (await api.put(`${url}/${id}`, data)).data;

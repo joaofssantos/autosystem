@@ -119,20 +119,21 @@ export async function tenantMiddleware(req: FastifyRequest, reply: FastifyReply)
     await sincronizarUsuario(req.prisma!, tenantSchema, req.user).catch((err: unknown) => {
       req.log.error({ err }, 'falha ao sincronizar o usuário');
     });
-    await recusarGravacaoDeRemovido(req);
+    await recusarGravacaoDeDesativado(req);
   }
 }
 
 const METODOS_DE_LEITURA = new Set(['GET', 'HEAD', 'OPTIONS']);
 
-/** Usuário removido (`deletedAt`) não opera: toda gravação é 403. */
-async function recusarGravacaoDeRemovido(req: FastifyRequest) {
+/** Usuário removido (`deletedAt`) ou inativo (`ativo=false`) não opera: toda gravação é 403. */
+async function recusarGravacaoDeDesativado(req: FastifyRequest) {
   if (METODOS_DE_LEITURA.has(req.method)) return;
   const usuario = await req.prisma!.usuario.findUnique({
     where: { clerkId: req.user!.id },
-    select: { deletedAt: true },
+    select: { deletedAt: true, ativo: true },
   });
   if (usuario?.deletedAt) throw new ForbiddenError('Usuário removido: sem permissão para gravar');
+  if (usuario && !usuario.ativo) throw new ForbiddenError('Usuário inativo: sem permissão para gravar');
 }
 
 /**

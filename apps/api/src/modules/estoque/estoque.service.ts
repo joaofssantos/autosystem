@@ -1,6 +1,6 @@
 import { Prisma, type PrismaClient } from '@prisma/client';
-import { buildMeta } from '@oficina/shared';
-import { BusinessRuleError, ConflictError, NotFoundError } from '../../lib/errors.js';
+import { buildMeta, calcularPrecoVenda, ERRO_MARGEM_MAXIMA, type MetodoPreco } from '@oficina/shared';
+import { BusinessRuleError, ConflictError, NotFoundError, ValidationError } from '../../lib/errors.js';
 import { NotificacaoService, buscarUsuariosPorRoles } from '../notificacoes/notificacoes.service.js';
 import type {
   AtualizarPedidoBody,
@@ -19,6 +19,17 @@ function toDecimal(value: number) {
 
 function isEntrada(tipo: RegistrarMovimentacaoBody['tipo']) {
   return tipo === 'ENTRADA' || tipo === 'AJUSTE_POSITIVO';
+}
+
+type Db = PrismaClient | Prisma.TransactionClient;
+
+async function metodoPreco(db: Db): Promise<MetodoPreco> {
+  const config = await db.configuracao.findFirst({ select: { metodoPreco: true } });
+  return config?.metodoPreco ?? 'MARGEM';
+}
+
+function assegurarLucroNoMetodo(lucro: number, metodo: MetodoPreco) {
+  if (metodo === 'MARGEM' && lucro >= 100) throw new ValidationError(ERRO_MARGEM_MAXIMA);
 }
 
 export class EstoqueService {
@@ -79,11 +90,18 @@ export class EstoqueService {
       if (existing) throw new ConflictError('Já existe um produto com este código');
     }
 
+    let precoVenda = data.precoVenda;
+    if (data.lucroPadrao != null) {
+      const metodo = await metodoPreco(this.prisma);
+      assegurarLucroNoMetodo(data.lucroPadrao, metodo);
+      precoVenda ??= calcularPrecoVenda(data.precoCompra, data.lucroPadrao, metodo);
+    }
+
     const created = await this.prisma.produto.create({
       data: {
         ...data,
         precoCompra: toDecimal(data.precoCompra),
-        precoVenda: toDecimal(data.precoVenda),
+        precoVenda: toDecimal(precoVenda ?? 0),
         estoqueMinimo: toDecimal(data.estoqueMinimo),
         estoque: toDecimal(0),
         createdBy: userId,
@@ -94,25 +112,57 @@ export class EstoqueService {
   }
 
   async atualizarProduto(id: string, data: AtualizarProdutoBody, userId: string) {
-    const produto = await this.prisma.produto.findFirst({ where: { id, deletedAt: null } });
-    if (!produto) throw new NotFoundError('Produto não encontrado');
+    const run = async (tx: Db) => {
+      // Trava a linha: custo e lucro alterados ao mesmo tempo não calculam o preço com valor velho.
+      await tx.$queryRaw`SELECT id FROM produtos WHERE id = ${id} FOR UPDATE`;
+      const produto = await tx.produto.findFirst({ where: { id, deletedAt: null } });
+      if (!produto) throw new NotFoundError('Produto não encontrado');
 
-    if (data.codigo && data.codigo !== produto.codigo) {
-      const existing = await this.prisma.produto.findFirst({ where: { codigo: data.codigo, deletedAt: null } });
-      if (existing) throw new ConflictError('Já existe um produto com este código');
-    }
+      if (data.codigo && data.codigo !== produto.codigo) {
+        const existing = await tx.produto.findFirst({ where: { codigo: data.codigo, deletedAt: null } });
+        if (existing) throw new ConflictError('Já existe um produto com este código');
+      }
 
-    const updated = await this.prisma.produto.update({
-      where: { id },
-      data: {
-        ...data,
-        ...(typeof data.precoCompra === 'number' ? { precoCompra: toDecimal(data.precoCompra) } : {}),
-        ...(typeof data.precoVenda === 'number' ? { precoVenda: toDecimal(data.precoVenda) } : {}),
-        ...(typeof data.estoqueMinimo === 'number' ? { estoqueMinimo: toDecimal(data.estoqueMinimo) } : {}),
-        updatedBy: userId,
-      },
-    });
+      const precoVenda = data.precoVenda ?? (await this.precoRecalculado(tx, produto, data));
+      // O teto do método só vale para lucro novo: o antigo não impede editar o resto.
+      const lucroNovo = data.lucroPadrao != null && !produto.lucroPadrao?.equals(data.lucroPadrao);
+      if (lucroNovo) assegurarLucroNoMetodo(data.lucroPadrao!, await metodoPreco(tx));
+
+      return tx.produto.update({
+        where: { id },
+        data: {
+          ...data,
+          ...(typeof data.precoCompra === 'number' ? { precoCompra: toDecimal(data.precoCompra) } : {}),
+          ...(typeof precoVenda === 'number' ? { precoVenda: toDecimal(precoVenda) } : {}),
+          ...(typeof data.estoqueMinimo === 'number' ? { estoqueMinimo: toDecimal(data.estoqueMinimo) } : {}),
+          updatedBy: userId,
+        },
+      });
+    };
+    const updated =
+      typeof (this.prisma as PrismaClient).$transaction === 'function'
+        ? await (this.prisma as PrismaClient).$transaction((tx) => run(tx))
+        : await run(this.prisma);
     return { data: updated, message: 'Produto atualizado com sucesso' };
+  }
+
+  /**
+   * Preço calculado numa edição sem `precoVenda`: quando o corpo informa o lucro padrão ou muda o custo
+   * de um produto que o tem. `undefined` = o preço não muda.
+   */
+  private async precoRecalculado(
+    db: Db,
+    produto: { precoCompra: Prisma.Decimal; lucroPadrao: Prisma.Decimal | null },
+    data: AtualizarProdutoBody,
+  ) {
+    const lucro = data.lucroPadrao !== undefined ? data.lucroPadrao : (produto.lucroPadrao?.toNumber() ?? null);
+    if (lucro === null) return undefined;
+    const mudouCusto = data.precoCompra !== undefined && !produto.precoCompra.equals(data.precoCompra);
+    if (data.lucroPadrao === undefined && !mudouCusto) return undefined;
+
+    const metodo = await metodoPreco(db);
+    assegurarLucroNoMetodo(lucro, metodo);
+    return calcularPrecoVenda(data.precoCompra ?? produto.precoCompra.toNumber(), lucro, metodo);
   }
 
   async inativarProduto(id: string, userId: string) {

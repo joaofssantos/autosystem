@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LucroPadraoSchema } from './precificacao.schema.js';
 
 export const ProdutoSchema = z.object({
   codigo: z.string().optional(),
@@ -8,7 +9,9 @@ export const ProdutoSchema = z.object({
   categoria: z.enum(['PECA', 'FLUIDO', 'FILTRO', 'FERRAMENTA', 'CONSUMIVEL', 'OUTROS']),
   unidade: z.string().default('UN'),
   precoCompra: z.number().min(0).default(0),
-  precoVenda: z.number().min(0).default(0),
+  // Sem preço no corpo: calculado pelo lucro padrão (se houver); senão 0 na criação.
+  precoVenda: z.number().min(0).optional(),
+  lucroPadrao: LucroPadraoSchema,
   estoqueMinimo: z.number().min(0).default(0),
   localizacao: z.string().optional(),
 });

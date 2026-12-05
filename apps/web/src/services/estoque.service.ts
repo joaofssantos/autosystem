@@ -26,6 +26,7 @@ export type ProdutoRow = {
   unidade: string;
   precoCompra: string | number;
   precoVenda: string | number;
+  lucroPadrao?: string | number | null;
   estoque: string | number;
   estoqueMinimo: string | number;
   localizacao?: string | null;
