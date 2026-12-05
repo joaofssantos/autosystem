@@ -159,9 +159,9 @@ describe('limite efetivo por item', () => {
     status(await putItem(osId, item.id, { descricao: 'Revisado' }), 200);
     status(await putItem(osId, item.id, { desconto: 0.5, quantidade: 2 }), 200);
     status(await putItem(osId, item.id, { desconto: 0.4 }), 422);
-    // O tipo enviado não muda o item, então também não muda o limite aplicado.
+    // Trocar o tipo é recusado (B3, j-20261205-tz), então não serve para escapar do limite.
     await naOficina({ limiteDescontoPecas: null });
-    status(await putItem(osId, item.id, { desconto: 0.4, tipo: 'PECA' }), 422);
+    status(await putItem(osId, item.id, { desconto: 0.4, tipo: 'PECA' }), 400);
     status(await putItem(osId, item.id, { desconto: 0.1 }), 200);
   });
 
