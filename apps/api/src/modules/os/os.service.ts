@@ -193,16 +193,25 @@ export class OsService {
     const existing = await this.prisma.ordemServico.findFirst({ where: { id, deletedAt: null } });
     if (!existing) throw new NotFoundError('OS não encontrada');
 
-    const updated = await this.prisma.ordemServico.update({
-      where: { id },
-      data: {
-        ...(typeof data.kmEntrada === 'number' ? { kmEntrada: data.kmEntrada } : {}),
-        ...(data.descricaoCliente !== undefined ? { descricaoCliente: data.descricaoCliente ?? null } : {}),
-        ...(data.observacoes !== undefined ? { observacoes: data.observacoes ?? null } : {}),
-        ...(data.previsaoEntrega !== undefined ? { previsaoEntrega: data.previsaoEntrega ? new Date(data.previsaoEntrega) : null } : {}),
-        ...(typeof data.desconto === 'number' ? { desconto: toDecimal(data.desconto) } : {}),
-        updatedBy: userId,
-      },
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const os = await tx.ordemServico.update({
+        where: { id },
+        data: {
+          ...(typeof data.kmEntrada === 'number' ? { kmEntrada: data.kmEntrada } : {}),
+          ...(data.descricaoCliente !== undefined ? { descricaoCliente: data.descricaoCliente ?? null } : {}),
+          ...(data.observacoes !== undefined ? { observacoes: data.observacoes ?? null } : {}),
+          ...(data.previsaoEntrega !== undefined ? { previsaoEntrega: data.previsaoEntrega ? new Date(data.previsaoEntrega) : null } : {}),
+          ...(typeof data.desconto === 'number' ? { desconto: toDecimal(data.desconto) } : {}),
+          updatedBy: userId,
+        },
+      });
+
+      // `total` depende do desconto: reaproveita a fórmula única de recalcularTotais.
+      if (typeof data.desconto === 'number') {
+        await this.recalcularTotais(id, tx);
+        return tx.ordemServico.findUniqueOrThrow({ where: { id } });
+      }
+      return os;
     });
 
     return { data: updated, message: 'OS atualizada com sucesso' };
