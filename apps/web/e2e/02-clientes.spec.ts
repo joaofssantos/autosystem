@@ -13,9 +13,20 @@ test.describe('Clientes', () => {
 
   test('abre formulário de novo cliente', async ({ page }) => {
     await page.goto('/clientes');
-    await page.getByRole('button', { name: /novo cliente|adicionar|\+ novo/i }).click();
+    // O botão navega via react-router Link (renderiza <a>, não <button>), então o seletor
+    // por role="button" nunca resolvia — usamos o data-testid estável (VIS-001).
+    await page.getByTestId('btn-novo-cliente').click();
     await expect(page).toHaveURL(/\/clientes\/novo/);
     await expect(page.getByLabel(/nome/i)).toBeVisible();
+  });
+
+  // VIS-001: botão "Novo Cliente" deve ter data-testid estável e navegar para /clientes/novo.
+  test('botão Novo Cliente tem data-testid e navega para /clientes/novo', async ({ page }) => {
+    await page.goto('/clientes');
+    const btn = page.getByTestId('btn-novo-cliente');
+    await expect(btn).toBeVisible();
+    await btn.click();
+    await expect(page).toHaveURL(/\/clientes\/novo/);
   });
 
   test('cria cliente PF com sucesso', async ({ page }) => {
@@ -35,16 +46,21 @@ test.describe('Clientes', () => {
   test('valida campos obrigatórios no formulário', async ({ page }) => {
     await page.goto('/clientes/novo');
     await page.getByRole('button', { name: /salvar/i }).click();
-    await expect(page.getByText(/obrigatório|required|nome/i)).toBeVisible();
+    // Sem "nome" na alternação: o label do campo ("Nome*") também contém a palavra e causava
+    // strict-mode violation — "obrigatório"/"required" já identifica a mensagem de erro real.
+    await expect(page.getByText(/obrigatório|required/i)).toBeVisible();
   });
 
   test('busca filtra clientes em tempo real', async ({ page }) => {
     await page.goto('/clientes');
     await page.waitForSelector('.MuiDataGrid-root');
 
+    // O campo de busca é um MUI TextField com label flutuante "Buscar" (não usa placeholder),
+    // por isso getByLabel entra no fallback junto com o getByPlaceholder original.
     const searchInput = page
       .getByPlaceholder(/buscar|pesquisar/i)
-      .or(page.locator('input[type=\"search\"]'));
+      .or(page.locator('input[type=\"search\"]'))
+      .or(page.getByLabel(/buscar|pesquisar/i));
 
     await searchInput.fill('Maria');
     await page.waitForTimeout(500);
@@ -53,9 +69,12 @@ test.describe('Clientes', () => {
 
   test('exibe estado vazio quando não há clientes', async ({ page }) => {
     await page.goto('/clientes');
+    // O campo de busca é um MUI TextField com label flutuante "Buscar" (não usa placeholder),
+    // por isso getByLabel entra no fallback junto com o getByPlaceholder original.
     const searchInput = page
       .getByPlaceholder(/buscar|pesquisar/i)
-      .or(page.locator('input[type=\"search\"]'));
+      .or(page.locator('input[type=\"search\"]'))
+      .or(page.getByLabel(/buscar|pesquisar/i));
     await searchInput.fill('zzz cliente que nao existe xyz 999');
     await page.waitForTimeout(500);
     await expect(page.getByText(/nenhum|vazio|não encontrado/i)).toBeVisible();

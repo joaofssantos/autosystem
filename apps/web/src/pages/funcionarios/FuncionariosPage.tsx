@@ -63,10 +63,23 @@ export function FuncionariosPage() {
         sortable: false,
         renderCell: (p: GridRenderCellParams<Row>) => (
           <Stack direction="row" spacing={0.5}>
-            <IconButton size="small" component={Link} to={`/funcionarios/${p.row.id}/editar`}>
+            <IconButton
+              size="small"
+              component={Link}
+              to={`/funcionarios/${p.row.id}/editar`}
+              onClick={(e) => e.stopPropagation()}
+            >
               <Edit fontSize="small" />
             </IconButton>
-            <IconButton aria-label="Excluir" size="small" color="error" onClick={() => setConfirmId(p.row.id)}>
+            <IconButton
+              aria-label="Excluir"
+              size="small"
+              color="error"
+              onClick={(e) => {
+                e.stopPropagation();
+                setConfirmId(p.row.id);
+              }}
+            >
               <Delete fontSize="small" />
             </IconButton>
           </Stack>
@@ -100,7 +113,13 @@ export function FuncionariosPage() {
             <option value="true">Ativos</option>
             <option value="false">Inativos</option>
           </TextField>
-          <Button startIcon={<Add />} variant="contained" component={Link} to="/funcionarios/novo">
+          <Button
+            data-testid="btn-novo-funcionario"
+            startIcon={<Add />}
+            variant="contained"
+            component={Link}
+            to="/funcionarios/novo"
+          >
             Novo Funcionário
           </Button>
         </Stack>

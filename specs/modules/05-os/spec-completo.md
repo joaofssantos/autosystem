@@ -121,18 +121,89 @@ export const AdicionarItemSchema = z.object({
   fornecidoPeloCliente: z.boolean().default(false),
   observacoes: z.string().optional(),
 }).refine(
-  d => d.tipo === 'PECA' ? !!d.produtoId : !!d.tipoServicoId,
-  { message: 'PECA requer produtoId; MAO_OBRA requer tipoServicoId' }
+  // Apenas PECA é validada no schema (produtoId). A exigência de tipoServicoId para
+  // MAO_OBRA é validada em OsService.adicionarItem() como regra de negócio (422
+  // BUSINESS_RULE com mensagem acionável) — ver "BUG-003" abaixo — e não aqui no Zod
+  // (400 VALIDATION_ERROR), para manter a mensagem de erro específica e orientada à ação.
+  d => d.tipo === 'PECA' ? !!d.produtoId : true,
+  { message: 'PECA requer produtoId' }
 );
 
 export const TransitarStatusSchema = z.object({
+  // Aceita qualquer status válido do enum — a transição permitida é validada em
+  // OsService.transitarStatus(), não aqui (ver nota abaixo).
   novoStatus: z.enum([
-    'AGUARDANDO_APROVACAO','APROVADA','EM_EXECUCAO',
+    'ABERTA','AGUARDANDO_APROVACAO','APROVADA','EM_EXECUCAO',
     'AGUARDANDO_PECA','PRONTA','ENTREGUE','CANCELADA'
   ]),
   motivo: z.string().optional(),
   kmSaida: z.number().int().min(0).optional(), // obrigatório ao ENTREGAR
 });
+```
+
+> **Nota (Sprint 1):** `TransitarStatusSchema.novoStatus` aceita **qualquer** valor válido de
+> `StatusOs` (não um subconjunto fixo) — a validação de qual transição é permitida a partir do
+> status atual acontece em `OsService.transitarStatus()` (ver seção "Service — transição de
+> status" abaixo), não no schema Zod. Isso garante que uma transição proibida retorne
+> `422 BUSINESS_RULE` (regra de negócio) em vez de `400 VALIDATION_ERROR` (erro de formato).
+
+### BUG-003 — Decisão: `tipoServicoId` obrigatório para itens MAO_OBRA
+
+**Decisão:** Opção B — **manter `tipoServicoId` obrigatório** para itens do tipo `MAO_OBRA`.
+
+**Justificativa:**
+- Garante rastreabilidade do serviço executado no histórico da OS (relatórios de produtividade,
+  cálculo de comissão por tipo de serviço e o tempário do MOD-05 dependem de um `TipoServico`
+  válido vinculado ao item).
+- Itens de mão de obra "avulsos" sem tipo cadastrado dificultam auditoria e reaproveitamento de
+  tempário entre OS.
+- O custo de cadastrar um `TipoServico` é baixo (`POST /api/v1/servicos`) e é um cadastro que a
+  oficina normalmente já mantém para orçamentos.
+
+**O que muda:** a mensagem de erro de `OsService.adicionarItem()` deixa de ser o genérico
+`"MAO_OBRA requer tipoServicoId"` e passa a ser acionável:
+
+```
+"Item do tipo MAO_OBRA requer tipoServicoId. Consulte GET /api/v1/servicos para listar os tipos
+de serviço cadastrados, ou cadastre um novo tipo em POST /api/v1/servicos antes de adicionar
+este item."
+```
+
+Esse erro é lançado como `BusinessRuleError` e retorna `422 BUSINESS_RULE` (não `400`, pois não é
+um problema de formato do payload — é uma regra de negócio: item de mão de obra precisa de um
+serviço associado).
+
+**Exemplo de request correto** (`POST /api/v1/os/:id/itens`):
+
+```json
+{
+  "tipo": "MAO_OBRA",
+  "tipoServicoId": "b6e2f9b0-6a34-4c1a-9a11-1f9a6e6a2b10",
+  "funcionarioId": "1c1c9a0a-1111-4a2a-9a11-1f9a6e6a2b10",
+  "descricao": "Troca de pastilhas de freio (dianteira)",
+  "quantidade": 1,
+  "precoUnitario": 120.0
+}
+```
+
+**Exemplo de request que falha** (sem `tipoServicoId`) → `422 BUSINESS_RULE`:
+
+```json
+{
+  "tipo": "MAO_OBRA",
+  "descricao": "Troca de pastilhas de freio (dianteira)",
+  "quantidade": 1,
+  "precoUnitario": 120.0
+}
+```
+
+```json
+{
+  "error": {
+    "code": "BUSINESS_RULE",
+    "message": "Item do tipo MAO_OBRA requer tipoServicoId. Consulte GET /api/v1/servicos para listar os tipos de serviço cadastrados, ou cadastre um novo tipo em POST /api/v1/servicos antes de adicionar este item."
+  }
+}
 ```
 
 ### Service — transição de status

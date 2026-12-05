@@ -14,8 +14,10 @@ test.describe('Ordem de Serviço', () => {
 
   test('wizard de nova OS — etapa 1 exige cliente', async ({ page }) => {
     await page.goto('/os/nova');
-    await page.getByRole('button', { name: /próximo|avançar|next/i }).click();
-    await expect(page.getByText(/selecione um cliente|obrigatório/i)).toBeVisible();
+    // A OS não permite avançar sem cliente: o botão "Próximo" fica desabilitado (UX correta —
+    // Playwright recusa clicar em um elemento disabled, então a asserção é sobre o estado do
+    // botão, não sobre uma mensagem de erro pós-clique).
+    await expect(page.getByRole('button', { name: /próximo|avançar|next/i })).toBeDisabled();
   });
 
   test('wizard de nova OS — navega pelas 3 etapas (quando possível)', async ({ page }) => {
@@ -47,8 +49,14 @@ test.describe('Ordem de Serviço', () => {
     await page.locator('.MuiDataGrid-row').first().click();
     await page.waitForURL(/\/os\/.+/);
 
-    await expect(page.getByText(/OS-\d+/)).toBeVisible();
-    await expect(page.getByText(/ABERTA|EM_EXECUCAO|PRONTA|ENTREGUE|CANCELADA/i)).toBeVisible();
+    // Espera por um elemento exclusivo da página de detalhe (não existe na listagem) antes de
+    // checar o número/status — evita pegar a listagem antiga ainda em tela durante a troca de
+    // rota (chunk lazy-loaded) e o strict-mode violation de getByText('OS-\d+') casando com
+    // várias células "OS-XXXX" da própria listagem.
+    await expect(page.getByRole('button', { name: /adicionar item/i })).toBeVisible({ timeout: 10000 });
+
+    await expect(page.getByText(/OS-\d+/).first()).toBeVisible();
+    await expect(page.getByText(/ABERTA|EM_EXECUCAO|PRONTA|ENTREGUE|CANCELADA/i).first()).toBeVisible();
 
     await page.screenshot({ path: 'e2e/screenshots/os-detalhe.png', fullPage: true });
   });

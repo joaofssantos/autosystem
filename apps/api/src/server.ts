@@ -2,6 +2,7 @@ import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
+import { Prisma } from '@prisma/client';
 import { ZodError } from 'zod';
 
 import { BusinessRuleError, ConflictError, ForbiddenError, NotFoundError } from './lib/errors.js';
@@ -47,7 +48,7 @@ await app.register(cors, {
 });
 await app.register(rateLimit, { max: 300, timeWindow: '1 minute' });
 
-app.setErrorHandler((err, _req, reply) => {
+app.setErrorHandler((err, req, reply) => {
   if (err instanceof ZodError) {
     return reply.status(400).send({
       error: { code: 'VALIDATION_ERROR', message: 'Erro de validação', details: err.flatten() },
@@ -70,6 +71,17 @@ app.setErrorHandler((err, _req, reply) => {
     return reply.status(409).send({ error: { code: err.code, message: err.message } });
   }
 
+  // BUG-001: violação de unicidade do Prisma (@unique / @@unique) em qualquer entidade —
+  // captura genérica no error handler global para não vazar 500 + stack trace do Prisma.
+  if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+    const campo = (err.meta?.target as string[] | undefined)?.join(', ') ?? 'campo único';
+    return reply.status(409).send({
+      error: { code: 'CONFLICT', message: `Já existe um registro com o mesmo valor para: ${campo}` },
+    });
+  }
+
+  // Erro não mapeado: loga internamente (server-side) mas nunca expõe stack/mensagem interna ao cliente.
+  req.log.error(err);
   return reply.status(500).send({ error: { code: 'INTERNAL_ERROR', message: 'Erro interno' } });
 });
 

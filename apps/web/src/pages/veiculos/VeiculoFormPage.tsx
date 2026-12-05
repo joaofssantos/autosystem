@@ -102,6 +102,8 @@ export function VeiculoFormPage() {
               {...field}
               onChange={(e) => field.onChange(e.target.value.toUpperCase())}
               inputProps={{ style: { textTransform: 'uppercase' } }}
+              error={Boolean(form.formState.errors.placa)}
+              helperText={form.formState.errors.placa?.message ?? 'Formato: ABC1234 ou ABC1D23'}
             />
           )}
         />

@@ -12,6 +12,15 @@ test.describe('Veículos', () => {
     await page.screenshot({ path: 'e2e/screenshots/veiculos-lista.png', fullPage: true });
   });
 
+  // VIS-002: botão "Novo Veículo" tem data-testid e navega para /veiculos/novo.
+  test('botão Novo Veículo tem data-testid e navega para /veiculos/novo', async ({ page }) => {
+    await page.goto('/veiculos');
+    const btn = page.getByTestId('btn-novo-veiculo');
+    await expect(btn).toBeVisible();
+    await btn.click();
+    await expect(page).toHaveURL(/\/veiculos\/novo/);
+  });
+
   test('campo placa aceita apenas formato válido', async ({ page }) => {
     await page.goto('/veiculos/novo');
 

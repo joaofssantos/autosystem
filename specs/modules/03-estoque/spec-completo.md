@@ -97,6 +97,54 @@ export const PedidoCompraSchema = z.object({
 });
 ```
 
+### BUG-005 — Fluxo correto para dar entrada inicial de estoque
+
+`ProdutoSchema` (usado tanto em `POST /api/v1/estoque/produtos` quanto em `PUT
+/api/v1/estoque/produtos/:id`) **não tem campo `estoque`** — não é um esquecimento, é
+intencional: todo produto é sempre criado com `estoque = 0`, e a única forma de alterar
+esse valor é através de uma `MovimentacaoEstoque` (ver "Movimentação" acima).
+
+Se o client enviar um campo `estoque` no corpo de `POST /api/v1/estoque/produtos` mesmo
+assim, o Zod o descarta silenciosamente (chave desconhecida) e a API registra um `warn` no
+log do servidor — o campo nunca chega ao banco e o produto é criado com `estoque = 0`,
+independente do valor enviado.
+
+**Requisição incorreta** (campo `estoque` é ignorado, produto nasce com `estoque = 0`):
+
+```json
+POST /api/v1/estoque/produtos
+{
+  "nome": "Pastilha de freio dianteira",
+  "categoria": "PECA",
+  "precoVenda": 90,
+  "estoque": 10
+}
+```
+
+**Fluxo correto — duas chamadas:**
+
+```json
+// 1) Criar o produto (sempre nasce com estoque = 0)
+POST /api/v1/estoque/produtos
+{
+  "nome": "Pastilha de freio dianteira",
+  "categoria": "PECA",
+  "precoVenda": 90,
+  "estoqueMinimo": 4
+}
+// → 200 { "data": { "id": "<produtoId>", "estoque": 0, ... } }
+
+// 2) Dar entrada inicial via movimentação (fica registrada no histórico/auditoria)
+POST /api/v1/estoque/movimentacoes
+{
+  "produtoId": "<produtoId>",
+  "tipo": "ENTRADA",
+  "quantidade": 10,
+  "motivo": "Estoque inicial"
+}
+// → produto.estoque passa a 10, com MovimentacaoEstoque registrada
+```
+
 ### Service — lógica de movimentação
 
 ```typescript

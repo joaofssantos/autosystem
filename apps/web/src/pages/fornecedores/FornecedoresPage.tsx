@@ -38,10 +38,23 @@ export function FornecedoresPage() {
         sortable: false,
         renderCell: (p: GridRenderCellParams<Row>) => (
           <Stack direction="row" spacing={0.5}>
-            <IconButton size="small" component={Link} to={`/fornecedores/${p.row.id}/editar`}>
+            <IconButton
+              size="small"
+              component={Link}
+              to={`/fornecedores/${p.row.id}/editar`}
+              onClick={(e) => e.stopPropagation()}
+            >
               <Edit fontSize="small" />
             </IconButton>
-            <IconButton aria-label="Excluir" size="small" color="error" onClick={() => setConfirmId(p.row.id)}>
+            <IconButton
+              aria-label="Excluir"
+              size="small"
+              color="error"
+              onClick={(e) => {
+                e.stopPropagation();
+                setConfirmId(p.row.id);
+              }}
+            >
               <Delete fontSize="small" />
             </IconButton>
           </Stack>
@@ -62,7 +75,13 @@ export function FornecedoresPage() {
         </Typography>
         <Stack direction="row" spacing={1}>
           <TextField size="small" label="Buscar" value={search} onChange={(e) => setSearch(e.target.value)} />
-          <Button startIcon={<Add />} variant="contained" component={Link} to="/fornecedores/novo">
+          <Button
+            data-testid="btn-novo-fornecedor"
+            startIcon={<Add />}
+            variant="contained"
+            component={Link}
+            to="/fornecedores/novo"
+          >
             Novo Fornecedor
           </Button>
         </Stack>
