@@ -1,7 +1,7 @@
 import { Prisma, type PrismaClient, type StatusOs, type TipoOsItem } from '@prisma/client';
 import { buildMeta } from '@oficina/shared';
 
-import { BusinessRuleError, NotFoundError } from '../../lib/errors.js';
+import { BusinessRuleError, ConflictError, NotFoundError } from '../../lib/errors.js';
 import { EstoqueService } from '../estoque/estoque.service.js';
 import { PatioService } from '../patio/patio.service.js';
 import { NotificacaoService, buscarUsuariosPorRoles } from '../notificacoes/notificacoes.service.js';
@@ -158,9 +158,12 @@ export class OsService {
    * Desconto e itens mexem no total (receita). Depois da entrega ou com pagamento lançado, o total fica
    * congelado: 422 com mensagem clara. Chamado com a OS já travada.
    */
-  private async assegurarTotalEditavel(tx: DbClient, os: { id: string; status: StatusOs }) {
+  private async assegurarTotalEditavel(tx: DbClient, os: { id: string; status: StatusOs; faturadaEm: Date | null }) {
     if (os.status === 'ENTREGUE') {
       throw new BusinessRuleError('OS entregue: desconto e itens não podem mais ser alterados');
+    }
+    if (os.faturadaEm) {
+      throw new BusinessRuleError('OS faturada: estorne o faturamento antes de alterar desconto ou itens');
     }
     if ((await contarPagamentosAtivos(tx, os.id)) > 0) {
       throw new BusinessRuleError(
@@ -644,7 +647,10 @@ export class OsService {
 
     if (novoStatus === 'CANCELADA') {
       const updated = await this.prisma.$transaction(async (tx) => {
-        await this.travarParaTransicao(tx, osId, novoStatus);
+        const atual = await this.travarParaTransicao(tx, osId, novoStatus);
+        if (atual.faturadaEm) {
+          throw new BusinessRuleError('OS faturada: estorne o faturamento antes de cancelar');
+        }
         if ((await contarPagamentosAtivos(tx, osId)) > 0) {
           throw new BusinessRuleError('OS com pagamento lançado: estorne os pagamentos antes de cancelar');
         }
@@ -696,7 +702,10 @@ export class OsService {
     if (os.status === 'PRONTA' && novoStatus === 'EM_EXECUCAO') {
       // Reabrir OS finalizada: a comissão sai até a OS ser finalizada de novo (D-FIN-1).
       const updated = await this.prisma.$transaction(async (tx) => {
-        await this.travarParaTransicao(tx, osId, novoStatus);
+        const atual = await this.travarParaTransicao(tx, osId, novoStatus);
+        if (atual.faturadaEm) {
+          throw new BusinessRuleError('OS faturada: estorne o faturamento antes de reabrir');
+        }
         await tx.comissao.deleteMany({ where: { ordemServicoId: osId } });
         return tx.ordemServico.update({
           where: { id: osId },
@@ -717,6 +726,43 @@ export class OsService {
     });
 
     return { data: updated, message: 'Status atualizado' };
+  }
+
+  /** Reconhece a receita da OS (PRONTA ou ENTREGUE), independentemente da entrega. */
+  async faturar(osId: string, userId: string) {
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await travarOs(tx, osId);
+      const os = await tx.ordemServico.findFirst({ where: { id: osId, deletedAt: null } });
+      if (!os) throw new NotFoundError('OS não encontrada');
+      if (os.faturadaEm) throw new ConflictError('OS já faturada');
+      if (os.status !== 'PRONTA' && os.status !== 'ENTREGUE') {
+        throw new BusinessRuleError('Só é possível faturar OS pronta ou entregue');
+      }
+      const config = await tx.configuracao.findFirst({ select: { faturarSomenteComPagamento: true } });
+      if (config?.faturarSomenteComPagamento && (await contarPagamentosAtivos(tx, osId)) === 0) {
+        throw new BusinessRuleError('Lance ao menos um pagamento antes de faturar esta OS');
+      }
+      return tx.ordemServico.update({
+        where: { id: osId },
+        data: { faturadaEm: new Date(), faturadaPor: userId, updatedBy: userId },
+      });
+    });
+    return { data: updated, message: 'OS faturada' };
+  }
+
+  /** Desfaz o faturamento. Quando houver nota fiscal (W2-1), deverá ser bloqueado para OS com nota. */
+  async estornarFaturamento(osId: string, userId: string) {
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await travarOs(tx, osId);
+      const os = await tx.ordemServico.findFirst({ where: { id: osId, deletedAt: null } });
+      if (!os) throw new NotFoundError('OS não encontrada');
+      if (!os.faturadaEm) throw new BusinessRuleError('Esta OS não está faturada');
+      return tx.ordemServico.update({
+        where: { id: osId },
+        data: { faturadaEm: null, faturadaPor: null, updatedBy: userId },
+      });
+    });
+    return { data: updated, message: 'Faturamento estornado' };
   }
 
   async alocarVaga(osId: string, data: AlocarVagaBody, userId: string) {

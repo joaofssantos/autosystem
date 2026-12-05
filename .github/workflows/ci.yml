@@ -1,0 +1,68 @@
+# CI econômico (j-20261205-ht): minutos de Actions são limitados.
+# Sem cron/schedule e sem e2e Playwright (a suíte completa roda local).
+name: CI
+
+on:
+  pull_request:
+    paths-ignore: ['**/*.md', '.aipe/**', 'docs/**']
+  push:
+    branches: [main]
+    paths-ignore: ['**/*.md', '.aipe/**', 'docs/**']
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verificar:
+    name: typecheck, build e testes da API
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: oficina_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Credenciais descartáveis do banco efêmero do job (não são segredos).
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/oficina_test?schema=public
+      REDIS_URL: redis://127.0.0.1:6379
+      DEV_TENANT_SCHEMA: public
+      DATABASE_SCHEMA: public
+      LOG_LEVEL: warn
+      RATE_LIMIT_MAX: '100000'
+      PUPPETEER_SKIP_DOWNLOAD: 'true'
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run build -w packages/shared
+      - run: npm run db:generate -w apps/api
+      - run: npm run typecheck
+      - run: npm run lint --workspaces --if-present
+      - run: npm run build -w apps/web
+      - run: npm run db:migrate:prod -w apps/api
+      - run: npm run test -w apps/api

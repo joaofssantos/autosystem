@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react';
 
 import type { StatusOs } from '../../../services/os.service.js';
 import { useTransitarStatus } from '../../../hooks/useOs.js';
+import { apiErrorMessage } from '../../../lib/errors.js';
 
 const TransitarSchema = z.object({
   novoStatus: z.enum([
@@ -72,6 +73,7 @@ export function OsStatusActions(props: { osId: string; status: StatusOs }) {
             variant={s === 'CANCELADA' ? 'outlined' : 'contained'}
             color={s === 'CANCELADA' ? 'error' : 'primary'}
             onClick={() => {
+              transitar.reset();
               form.reset({ novoStatus: s, motivo: '', kmSaida: undefined });
               setOpen(true);
             }}
@@ -85,7 +87,7 @@ export function OsStatusActions(props: { osId: string; status: StatusOs }) {
         <DialogTitle>Transitar status</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
-            {transitar.isError ? <Alert severity="error">Erro ao transitar status.</Alert> : null}
+            {transitar.isError ? <Alert severity="error">{apiErrorMessage(transitar.error, 'Erro ao transitar status.')}</Alert> : null}
             <Controller
               control={form.control}
               name="novoStatus"

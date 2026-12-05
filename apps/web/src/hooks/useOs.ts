@@ -8,6 +8,8 @@ import {
   criarOs,
   deletarGrupo,
   deletarItem,
+  estornarFaturamento,
+  faturarOs,
   listarOs,
   transitarStatus,
   atualizarOs,
@@ -64,6 +66,22 @@ export function useTransitarStatus() {
     },
   });
 }
+
+function useFaturamento(acao: (osId: string) => Promise<unknown>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: acao,
+    onSuccess: async (_res, osId) => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['os', 'list'] }),
+        qc.invalidateQueries({ queryKey: keys.item(osId) }),
+      ]);
+    },
+  });
+}
+
+export const useFaturarOs = () => useFaturamento(faturarOs);
+export const useEstornarFaturamento = () => useFaturamento(estornarFaturamento);
 
 export function useAdicionarItem() {
   const qc = useQueryClient();

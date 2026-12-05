@@ -375,6 +375,9 @@ model OrdemServico {
   iniciadoEm       DateTime? @map("iniciado_em")
   concluidoEm      DateTime? @map("concluido_em")
   entregueEm       DateTime? @map("entregue_em")
+  // Faturamento (reconhecimento da receita), independente da entrega física.
+  faturadaEm       DateTime? @map("faturada_em")
+  faturadaPor      String?   @map("faturada_por")
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
   createdBy        String?   @map("created_by")
@@ -738,6 +741,7 @@ model Configuracao {
   msgOrcamento    String?  @map("msg_orcamento")
   msgOsEntregue   String?  @map("msg_os_entregue")
   msgLembreteRevisao String? @map("msg_lembrete_revisao")
+  faturarSomenteComPagamento Boolean @default(false) @map("faturar_somente_com_pagamento")
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
   updatedBy       String?  @map("updated_by")

@@ -13,13 +13,18 @@ if (fs.existsSync(envPath)) {
   dotenv.config({ path: envPath });
 }
 
-const EnvSchema = z.object({
+export const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   LOG_LEVEL: z.string().default('info'),
 
   HOST: z.string().default('127.0.0.1'),
   PORT: z.coerce.number().int().positive().default(3333),
   CORS_ORIGIN: z.string().default('http://localhost:5173'),
+  // Vazio conta como ausente: Number('') seria 0 e bloquearia todas as requisições.
+  RATE_LIMIT_MAX: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.coerce.number().int().positive().default(300),
+  ),
 
   DATABASE_URL: z.string().min(1),
   REDIS_URL: z.string().min(1),

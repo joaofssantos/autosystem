@@ -22,6 +22,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useEffect, useState } from 'react';
+import { useAtualizarConfig, useConfiguracao } from '../../../hooks/useConfiguracao.js';
 import {
   TIPOS_CONTA_FINANCEIRA,
   TIPOS_FORMA_PAGAMENTO,
@@ -449,14 +450,47 @@ function ContasSection(props: { contas: ContaFinanceiraDTO[]; canConfig: boolean
   );
 }
 
+// ---------------- Faturamento ----------------
+
+/** Salva na hora (independe do botão "Salvar" da página). Só renderiza para quem lê as configurações. */
+function FaturamentoSection() {
+  const q = useConfiguracao();
+  const salvar = useAtualizarConfig();
+  const canWrite = useCan('config:write');
+
+  return (
+    <Box data-testid="faturamento-section">
+      <Typography variant="subtitle1" fontWeight={900} sx={{ mb: 1 }}>
+        Faturamento
+      </Typography>
+      {q.isError || salvar.isError ? (
+        <Alert severity="error">{apiErrorMessage(salvar.error ?? q.error, 'Erro na configuração de faturamento.')}</Alert>
+      ) : null}
+      <FormControlLabel
+        label="Faturar somente com pagamento lançado"
+        control={
+          <Switch
+            data-testid="config-faturar-com-pagamento"
+            checked={Boolean(q.data?.data.faturarSomenteComPagamento)}
+            disabled={!canWrite || !q.data || salvar.isPending}
+            onChange={(e) => salvar.mutate({ faturarSomenteComPagamento: e.target.checked })}
+          />
+        }
+      />
+    </Box>
+  );
+}
+
 export function FinanceiroConfigPanel() {
   const canConfig = useCan('financeiro:config');
+  const canLerConfig = useCan('config:read');
   const contasQ = useContas();
   const contas = contasQ.data?.data ?? [];
 
   return (
     <Stack spacing={4} sx={{ maxWidth: 1100 }} data-testid="financeiro-config-panel">
       {!canConfig ? <Alert severity="info">Somente leitura: você não tem permissão para alterar o cadastro financeiro.</Alert> : null}
+      {canLerConfig ? <FaturamentoSection /> : null}
       <FormasSection contas={contas} canConfig={canConfig} />
       <ContasSection contas={contas} canConfig={canConfig} error={contasQ.error} />
     </Stack>

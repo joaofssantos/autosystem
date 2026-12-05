@@ -298,7 +298,15 @@ export class DashboardService {
 
     const sumPeriodo = async (from: Date, to: Date) => {
       const row = await this.prisma.ordemServico.aggregate({
-        where: { status: 'ENTREGUE', deletedAt: null, entregueEm: { gte: from, lte: to } },
+        // Receita reconhecida em coalesce(faturadaEm, entregueEm).
+        where: {
+          deletedAt: null,
+          status: { not: 'CANCELADA' },
+          OR: [
+            { faturadaEm: { gte: from, lte: to } },
+            { faturadaEm: null, status: 'ENTREGUE', entregueEm: { gte: from, lte: to } },
+          ],
+        },
         _sum: { total: true, totalPecas: true, totalMaoObra: true },
         _count: { _all: true },
       });
@@ -361,8 +369,9 @@ export class DashboardService {
         COALESCE(SUM(CASE WHEN i.tipo = 'MAO_OBRA' THEN i.total ELSE 0 END), 0) AS mao_obra,
         COALESCE(SUM(i.total), 0) AS total
       FROM dias d
-      LEFT JOIN ordens_servico os ON os.entregue_em::date = d.dia
-        AND os.status = 'ENTREGUE' AND os.deleted_at IS NULL
+      LEFT JOIN ordens_servico os ON COALESCE(os.faturada_em, os.entregue_em)::date = d.dia
+        AND (os.status = 'ENTREGUE' OR os.faturada_em IS NOT NULL)
+        AND os.status <> 'CANCELADA' AND os.deleted_at IS NULL
       LEFT JOIN os_itens i ON i.ordem_servico_id = os.id
       GROUP BY d.dia
       ORDER BY d.dia;
@@ -380,8 +389,9 @@ export class DashboardService {
       FROM os_itens i
       JOIN tipos_servico ts ON ts.id = i.tipo_servico_id
       JOIN ordens_servico os ON os.id = i.ordem_servico_id
-      WHERE os.status = 'ENTREGUE'
-        AND os.entregue_em BETWEEN ${de} AND ${ate}
+      WHERE (os.status = 'ENTREGUE' OR os.faturada_em IS NOT NULL)
+        AND os.status <> 'CANCELADA'
+        AND COALESCE(os.faturada_em, os.entregue_em) BETWEEN ${de} AND ${ate}
         AND os.deleted_at IS NULL
         AND i.tipo = 'MAO_OBRA'
       GROUP BY ts.id, ts.nome, ts.categoria
@@ -401,8 +411,9 @@ export class DashboardService {
       FROM os_itens i
       JOIN funcionarios f ON f.id = i.funcionario_id
       JOIN ordens_servico os ON os.id = i.ordem_servico_id
-      WHERE os.status = 'ENTREGUE'
-        AND os.entregue_em BETWEEN ${de} AND ${ate}
+      WHERE (os.status = 'ENTREGUE' OR os.faturada_em IS NOT NULL)
+        AND os.status <> 'CANCELADA'
+        AND COALESCE(os.faturada_em, os.entregue_em) BETWEEN ${de} AND ${ate}
         AND os.deleted_at IS NULL
         AND i.tipo = 'MAO_OBRA'
       GROUP BY f.id, f.nome

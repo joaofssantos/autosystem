@@ -28,3 +28,8 @@ export function valorParaCampo(value: string | number | null | undefined): strin
   if (value === null || value === undefined || value === '') return '';
   return String(value).replace('.', ',');
 }
+
+/** Instante ISO → "dd/mm" no fuso da oficina. */
+export function formatDiaMes(iso: string): string {
+  return new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'America/Sao_Paulo' }).format(new Date(iso));
+}
