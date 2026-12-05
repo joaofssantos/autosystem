@@ -2,7 +2,7 @@ import { Queue, Worker } from 'bullmq';
 import type { Prisma } from '@prisma/client';
 
 import { redis, CACHE_KEYS, cacheGet, cacheSet } from '../lib/redis.js';
-import { getPrismaClient } from '../lib/prisma-tenant.js';
+import { comClienteTenant } from '../lib/prisma-tenant.js';
 import { consultarPlaca, type DadosBrutosPlaca } from '../lib/placa-api.js';
 import { tentarEnriquecerComFipe } from '../lib/fipe.js';
 
@@ -75,11 +75,12 @@ export async function registerPesquisaVeiculoJob() {
       if (cached) {
         // Mantém consistência: se veio com veiculoId, persistimos o cache no veículo.
         if (veiculoId) {
-          const prisma = getPrismaClient(tenantSchema);
-          await prisma.veiculo.update({
-            where: { id: veiculoId },
-            data: { dadosTecnicos: cached as unknown as Prisma.InputJsonValue, updatedBy: userId ?? undefined },
-          });
+          await comClienteTenant(tenantSchema, (prisma) =>
+            prisma.veiculo.update({
+              where: { id: veiculoId },
+              data: { dadosTecnicos: cached as unknown as Prisma.InputJsonValue, updatedBy: userId ?? undefined },
+            }),
+          );
         }
         await job.updateProgress(100);
         return cached;
@@ -98,11 +99,12 @@ export async function registerPesquisaVeiculoJob() {
       const dadosTecnicos = normalizeDados(dadosBrutos, fipe);
 
       if (veiculoId) {
-        const prisma = getPrismaClient(tenantSchema);
-        await prisma.veiculo.update({
-          where: { id: veiculoId },
-          data: { dadosTecnicos: dadosTecnicos as unknown as Prisma.InputJsonValue, updatedBy: userId ?? undefined },
-        });
+        await comClienteTenant(tenantSchema, (prisma) =>
+          prisma.veiculo.update({
+            where: { id: veiculoId },
+            data: { dadosTecnicos: dadosTecnicos as unknown as Prisma.InputJsonValue, updatedBy: userId ?? undefined },
+          }),
+        );
       }
 
       await cacheSet(CACHE_KEYS.veiculoByPlaca(placa), dadosTecnicos, 60 * 60 * 24);

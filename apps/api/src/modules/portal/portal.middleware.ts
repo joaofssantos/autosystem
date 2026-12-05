@@ -2,7 +2,8 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import { ForbiddenError } from '../../lib/errors.js';
 import { env } from '../../lib/env.js';
-import { getPrismaClient, schemaTenantValido } from '../../lib/prisma-tenant.js';
+import { schemaTenantValido } from '../../lib/prisma-tenant.js';
+import { vincularTenant } from '../../middleware/tenant.middleware.js';
 import { verifyJwt } from './portal.jwt.js';
 
 export type PortalJwtPayload = {
@@ -27,8 +28,7 @@ export async function portalAuthMiddleware(req: FastifyRequest, reply: FastifyRe
     return reply.status(401).send({ error: { code: 'UNAUTHORIZED', message: 'Token do portal inválido' } });
   }
 
-  req.tenantSchema = payload.tenantSchema;
-  req.prisma = getPrismaClient(payload.tenantSchema);
+  await vincularTenant(req, payload.tenantSchema);
   // Reaproveita a estrutura req.user já usada no backend (sem Clerk)
   req.user = { id: payload.clienteId, role: 'customer', tenantSchema: payload.tenantSchema, tenantId: 'portal', email: undefined };
 }

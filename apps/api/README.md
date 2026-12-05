@@ -14,7 +14,22 @@ schema do tenant. Não existe fallback para `public`.
   é recusado (403) antes de tocar no banco.
 - `public` só vale como tenant no modo dev explícito: `DEV_TENANT_SCHEMA=public` com `NODE_ENV` diferente
   de `production` (dev local e CI).
+- O tenant precisa EXISTIR (schema com a tabela `_prisma_migrations`, checado com cache curto) antes de
+  qualquer cliente ser criado. Tenant inexistente → 404 — inclusive nas rotas públicas que resolvem o
+  tenant pelo Host (portal, DVI), onde um Host arbitrário não abre pool nenhum.
 - `TENANT_DB_CONNECTION_LIMIT` (padrão 5): tamanho do pool de cada tenant.
+- `TENANT_CLIENT_CACHE_MAX` (padrão 10): quantos clientes/pools de tenant ficam abertos ao mesmo tempo.
+  O cache é LRU: ao passar do limite, o cliente usado há mais tempo (de preferência um ocioso) sai e é
+  desconectado assim que a última requisição/job que o usa termina (ou após
+  `TENANT_CLIENT_EVICT_GRACE_MS`, padrão 60000). Conexões no pior caso ≈
+  `TENANT_CLIENT_CACHE_MAX × TENANT_DB_CONNECTION_LIMIT + 2` (admin) — mantenha abaixo do
+  `max_connections` do Postgres. As conexões aparecem no `pg_stat_activity` com
+  `application_name = tenant:<schema>`.
+- Rotas e jobs usam o cliente "reservado" (`vincularTenant` na requisição, liberado no `onResponse`;
+  `comClienteTenant` nos jobs). `getPrismaClient` sem reserva é só para scripts de um tenant.
+- Rodadas agendadas (recorrência de despesas, lembretes de CRM, alerta de estoque) são registradas com
+  `upsertJobScheduler` e sempre passam por todos os tenants; o boot remove repetíveis antigos da fila
+  e o processador ignora `tenantSchema` em `data`.
 - Não use `pgbouncer=true` (modo transação) na `DATABASE_URL`: nele o Prisma não define o `search_path`
   da conexão e o SQL cru deixaria de enxergar o schema do tenant.
 
