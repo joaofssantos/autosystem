@@ -7,6 +7,7 @@ import { ZodError } from 'zod';
 
 import { BusinessRuleError, ConflictError, ForbiddenError, NotFoundError } from './lib/errors.js';
 import { env } from './lib/env.js';
+import { TenantInvalidoError } from './lib/prisma-tenant.js';
 import { clientesRoutes } from './modules/clientes/clientes.routes.js';
 import { veiculosRoutes } from './modules/veiculos/veiculos.routes.js';
 import { funcionariosRoutes } from './modules/funcionarios/funcionarios.routes.js';
@@ -68,6 +69,10 @@ app.setErrorHandler((err, req, reply) => {
 
   if (err instanceof ForbiddenError) {
     return reply.status(403).send({ error: { code: err.code, message: err.message } });
+  }
+
+  if (err instanceof TenantInvalidoError) {
+    return reply.status(403).send({ error: { code: 'FORBIDDEN', message: 'Tenant inválido' } });
   }
 
   if (err instanceof ConflictError) {

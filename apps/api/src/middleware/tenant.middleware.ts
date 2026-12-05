@@ -3,7 +3,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { hasPermission, type Permission, type Role } from '@oficina/shared';
 import { ForbiddenError } from '../lib/errors.js';
 import { env } from '../lib/env.js';
-import { getPrismaClient } from '../lib/prisma-tenant.js';
+import { getPrismaClient, schemaTenantValido } from '../lib/prisma-tenant.js';
 
 type JwtPayload = {
   sub: string;
@@ -21,12 +21,13 @@ declare module 'fastify' {
   }
 }
 
+type ClerkMod = { clerkClient: { verifyToken: (token: string) => Promise<JwtPayload> } };
+let clerkMod: Promise<ClerkMod> | undefined;
+
 async function verifyClerkToken(token: string): Promise<JwtPayload> {
-  // Import lazy para não quebrar boot local quando envs do Clerk não estão configuradas.
-  const mod = (await import('@clerk/fastify')) as unknown as {
-    clerkClient: { verifyToken: (token: string) => Promise<JwtPayload> };
-  };
-  return mod.clerkClient.verifyToken(token);
+  // Import lazy (uma vez só) para não quebrar boot local quando envs do Clerk não estão configuradas.
+  clerkMod ??= import('@clerk/fastify') as unknown as Promise<ClerkMod>;
+  return (await clerkMod).clerkClient.verifyToken(token);
 }
 
 export async function authMiddleware(req: FastifyRequest, reply: FastifyReply) {
@@ -62,6 +63,10 @@ export async function tenantMiddleware(req: FastifyRequest, reply: FastifyReply)
   const tenantSchema = req.user?.tenantSchema ?? null;
   if (!tenantSchema) {
     return reply.status(401).send({ error: { code: 'UNAUTHORIZED', message: 'Tenant não identificado' } });
+  }
+  // Nome de schema fora do padrão (ou `public` fora do modo dev) nunca chega ao banco.
+  if (!schemaTenantValido(tenantSchema)) {
+    return reply.status(403).send({ error: { code: 'FORBIDDEN', message: 'Tenant inválido' } });
   }
 
   req.tenantSchema = tenantSchema;

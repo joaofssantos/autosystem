@@ -35,9 +35,9 @@ export function addDias(data: string, dias: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-export function makeApi(getApp: () => FastifyInstance) {
+export function makeApi(getApp: () => FastifyInstance, headers: Record<string, string> = AUTH) {
   async function raw(method: Method, url: string, payload?: unknown) {
-    return getApp().inject({ method, url, headers: AUTH, payload: payload as any });
+    return getApp().inject({ method, url, headers, payload: payload as any });
   }
 
   async function ok(method: Method, url: string, payload?: unknown) {

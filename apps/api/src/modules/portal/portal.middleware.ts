@@ -2,7 +2,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import { ForbiddenError } from '../../lib/errors.js';
 import { env } from '../../lib/env.js';
-import { getPrismaClient } from '../../lib/prisma-tenant.js';
+import { getPrismaClient, schemaTenantValido } from '../../lib/prisma-tenant.js';
 import { verifyJwt } from './portal.jwt.js';
 
 export type PortalJwtPayload = {
@@ -23,7 +23,7 @@ export async function portalAuthMiddleware(req: FastifyRequest, reply: FastifyRe
   }
 
   const payload = verifyJwt<PortalJwtPayload>(token, env.JWT_PORTAL_SECRET);
-  if (!payload?.tenantSchema || !payload?.clienteId) {
+  if (!payload?.tenantSchema || !payload?.clienteId || !schemaTenantValido(payload.tenantSchema)) {
     return reply.status(401).send({ error: { code: 'UNAUTHORIZED', message: 'Token do portal inválido' } });
   }
 
