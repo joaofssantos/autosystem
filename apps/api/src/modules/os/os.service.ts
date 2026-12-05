@@ -475,12 +475,23 @@ export class OsService {
         // 3) Baixar estoque das peças (via EstoqueService)
         const estoque = new EstoqueService(tx);
         const pecas = os.itens.filter((i) => i.tipo === 'PECA' && !i.fornecidoPeloCliente && i.produtoId);
+        // Custo unitário vigente de cada produto no momento da baixa — alimenta o CMV da DRE e do
+        // relatório financeiro (SUM(custo * quantidade) das saídas com os_id).
+        const custos = new Map(
+          (
+            await tx.produto.findMany({
+              where: { id: { in: pecas.map((p) => p.produtoId!) } },
+              select: { id: true, precoCompra: true },
+            })
+          ).map((p) => [p.id, p.precoCompra] as const),
+        );
         for (const peca of pecas) {
           await estoque.registrarMovimentacao(
             {
               produtoId: peca.produtoId!,
               tipo: 'SAIDA',
               quantidade: peca.quantidade.toNumber(),
+              custo: custos.get(peca.produtoId!)?.toNumber(),
               osId: os.id,
               motivo: `OS ${os.numero}`,
             },
