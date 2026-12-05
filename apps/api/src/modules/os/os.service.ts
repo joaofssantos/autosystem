@@ -5,6 +5,9 @@ import { BusinessRuleError, NotFoundError } from '../../lib/errors.js';
 import { EstoqueService } from '../estoque/estoque.service.js';
 import { PatioService } from '../patio/patio.service.js';
 import { NotificacaoService, buscarUsuariosPorRoles } from '../notificacoes/notificacoes.service.js';
+import { valorAtrasadoCliente } from '../financeiro/financeiro.service.js';
+import { brl } from '../financeiro/financeiro.money.js';
+import { contarPagamentosAtivos, travarOs } from './os.lock.js';
 import type {
   AdicionarItemBody,
   AlocarVagaBody,
@@ -48,7 +51,8 @@ export class OsService {
       APROVADA: ['EM_EXECUCAO', 'CANCELADA'],
       EM_EXECUCAO: ['AGUARDANDO_PECA', 'PRONTA', 'CANCELADA'],
       AGUARDANDO_PECA: ['EM_EXECUCAO', 'CANCELADA'],
-      PRONTA: ['ENTREGUE', 'CANCELADA'],
+      // PRONTA → EM_EXECUCAO: reabrir a OS finalizada (remove a comissão — D-FIN-1).
+      PRONTA: ['ENTREGUE', 'CANCELADA', 'EM_EXECUCAO'],
       ENTREGUE: [],
       CANCELADA: [],
     };
@@ -134,7 +138,96 @@ export class OsService {
     return { data: os };
   }
 
+  /** Bloqueio opcional por inadimplência (configurado no cliente): atraso ACIMA do limite → 422. */
+  private async verificarInadimplencia(clienteId: string) {
+    const cliente = await this.prisma.cliente.findFirst({
+      where: { id: clienteId, deletedAt: null },
+      select: { bloqueioInadimplencia: true, limiteInadimplencia: true },
+    });
+    if (!cliente?.bloqueioInadimplencia) return;
+    const atrasado = await valorAtrasadoCliente(this.prisma, clienteId);
+    if (atrasado.gt(cliente.limiteInadimplencia)) {
+      throw new BusinessRuleError(
+        `Não é possível criar a OS: o cliente está inadimplente em ${brl(atrasado)}, ` +
+          `acima do limite de ${brl(cliente.limiteInadimplencia)}. Receba os títulos em atraso ou ajuste o limite no cadastro do cliente.`,
+      );
+    }
+  }
+
+  /**
+   * Desconto e itens mexem no total (receita). Depois da entrega ou com pagamento lançado, o total fica
+   * congelado: 422 com mensagem clara. Chamado com a OS já travada.
+   */
+  private async assegurarTotalEditavel(tx: DbClient, os: { id: string; status: StatusOs }) {
+    if (os.status === 'ENTREGUE') {
+      throw new BusinessRuleError('OS entregue: desconto e itens não podem mais ser alterados');
+    }
+    if ((await contarPagamentosAtivos(tx, os.id)) > 0) {
+      throw new BusinessRuleError(
+        'OS com pagamento lançado: estorne os pagamentos antes de alterar desconto ou itens',
+      );
+    }
+  }
+
+  /** (Re)gera as comissões da OS a partir dos itens de mão de obra atuais — idempotente (D-FIN-1). */
+  private async gerarComissoes(tx: DbClient, osId: string) {
+    await tx.comissao.deleteMany({ where: { ordemServicoId: osId } });
+
+    const maoObraItens = await tx.osItem.findMany({
+      where: { ordemServicoId: osId, tipo: 'MAO_OBRA', funcionarioId: { not: null } },
+    });
+    for (const item of maoObraItens) {
+      const funcionario = await tx.funcionario.findFirst({
+        where: { id: item.funcionarioId!, deletedAt: null },
+      });
+      if (!funcionario) continue;
+
+      // Base = valor do item de mão de obra; o desconto geral da OS (OrdemServico.desconto) não reduz.
+      const base = item.total;
+      if (funcionario.tipoComissao === 'PERCENTUAL') {
+        const perc = funcionario.percentualComissao ?? toDecimal(0);
+        await tx.comissao.create({
+          data: {
+            ordemServicoId: osId,
+            osItemId: item.id,
+            funcionarioId: funcionario.id,
+            tipo: 'PERCENTUAL',
+            percentual: perc,
+            valorFixo: null,
+            base,
+            valorCalculado: base.mul(perc),
+          },
+        });
+      } else {
+        const fixo = funcionario.valorComissao ?? toDecimal(0);
+        await tx.comissao.create({
+          data: {
+            ordemServicoId: osId,
+            osItemId: item.id,
+            funcionarioId: funcionario.id,
+            tipo: 'VALOR_FIXO',
+            percentual: null,
+            valorFixo: fixo,
+            base,
+            valorCalculado: fixo,
+          },
+        });
+      }
+    }
+  }
+
+  /** Trava a OS e revalida a transição com o status atual (evita duas transições concorrentes). */
+  private async travarParaTransicao(tx: DbClient, osId: string, novo: StatusOs) {
+    await travarOs(tx, osId);
+    const atual = await tx.ordemServico.findFirst({ where: { id: osId, deletedAt: null } });
+    if (!atual) throw new NotFoundError('OS não encontrada');
+    this.validarTransicao(atual.status, novo);
+    return atual;
+  }
+
   async criar(data: CriarOsBody, userId: string) {
+    await this.verificarInadimplencia(data.clienteId);
+
     const created = await this.prisma.$transaction(async (tx) => {
       const { numero } = await this.nextOsNumero(tx);
 
@@ -194,6 +287,7 @@ export class OsService {
     if (!existing) throw new NotFoundError('OS não encontrada');
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      await travarOs(tx, id);
       const os = await tx.ordemServico.update({
         where: { id },
         data: {
@@ -222,6 +316,9 @@ export class OsService {
     if (!os) throw new NotFoundError('OS não encontrada');
     if (!(os.status === 'ABERTA' || os.status === 'CANCELADA')) {
       throw new BusinessRuleError('Só é possível remover OS com status ABERTA ou CANCELADA');
+    }
+    if ((await contarPagamentosAtivos(this.prisma, id)) > 0) {
+      throw new BusinessRuleError('OS com pagamento lançado: estorne os pagamentos antes de remover');
     }
 
     const deleted = await this.prisma.ordemServico.update({
@@ -268,6 +365,7 @@ export class OsService {
     if (!grupo) throw new NotFoundError('Grupo não encontrado');
 
     await this.prisma.$transaction(async (tx) => {
+      await travarOs(tx, osId);
       await tx.osItem.deleteMany({ where: { grupoId, ordemServicoId: osId } });
       await tx.osGrupo.delete({ where: { id: grupoId } });
       await this.recalcularTotais(osId, tx);
@@ -284,6 +382,7 @@ export class OsService {
     }
 
     const created = await this.prisma.$transaction(async (tx) => {
+      await travarOs(tx, osId);
       let precoUnitario = toDecimal(data.precoUnitario);
 
       if (data.tipo === 'PECA') {
@@ -341,6 +440,7 @@ export class OsService {
     if (!existing) throw new NotFoundError('Item não encontrado');
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      await travarOs(tx, osId);
       let precoUnitario: Prisma.Decimal | undefined;
 
       if (data.tipo === 'PECA' || existing.tipo === 'PECA') {
@@ -395,6 +495,7 @@ export class OsService {
     if (!existing) throw new NotFoundError('Item não encontrado');
 
     await this.prisma.$transaction(async (tx) => {
+      await travarOs(tx, osId);
       await tx.osItem.delete({ where: { id: itemId } });
       await this.recalcularTotais(osId, tx);
     });
@@ -403,8 +504,12 @@ export class OsService {
   }
 
   async recalcularTotais(osId: string, tx: DbClient = this.prisma) {
+    // Trava a linha da OS: leituras abaixo (desconto + itens) e a escrita do total viram atômicas frente a
+    // outras mutações da mesma OS (QA j-20261205-q3: PUT desconto × POST item perdia valor).
+    await travarOs(tx, osId);
     const os = await tx.ordemServico.findFirst({ where: { id: osId, deletedAt: null } });
     if (!os) throw new NotFoundError('OS não encontrada');
+    await this.assegurarTotalEditavel(tx, os);
 
     const itens = await tx.osItem.findMany({ where: { ordemServicoId: osId } });
 
@@ -474,6 +579,9 @@ export class OsService {
       if (typeof data.kmSaida !== 'number') throw new BusinessRuleError('KM de saída obrigatório ao entregar');
 
       const updated = await this.prisma.$transaction(async (tx) => {
+        await this.travarParaTransicao(tx, osId, novoStatus);
+        const itens = await tx.osItem.findMany({ where: { ordemServicoId: osId } });
+
         // 1) Atualizar KM do veículo
         await tx.veiculo.update({ where: { id: os.veiculoId }, data: { km: data.kmSaida } });
 
@@ -483,7 +591,7 @@ export class OsService {
 
         // 3) Baixar estoque das peças (via EstoqueService)
         const estoque = new EstoqueService(tx);
-        const pecas = os.itens.filter((i) => i.tipo === 'PECA' && !i.fornecidoPeloCliente && i.produtoId);
+        const pecas = itens.filter((i) => i.tipo === 'PECA' && !i.fornecidoPeloCliente && i.produtoId);
         // Custo unitário vigente de cada produto no momento da baixa — alimenta o CMV da DRE e do
         // relatório financeiro (SUM(custo * quantidade) das saídas com os_id).
         const custos = new Map(
@@ -508,49 +616,10 @@ export class OsService {
           );
         }
 
-        // 4) Calcular e registrar comissões (por item MAO_OBRA)
-        await tx.comissao.deleteMany({ where: { ordemServicoId: os.id } });
-
-        const maoObraItens = os.itens.filter((i) => i.tipo === 'MAO_OBRA' && i.funcionarioId);
-        for (const item of maoObraItens) {
-          const funcionario = await tx.funcionario.findFirst({
-            where: { id: item.funcionarioId!, deletedAt: null },
-          });
-          if (!funcionario) continue;
-
-          const base = item.total;
-          let valorCalculado = toDecimal(0);
-          if (funcionario.tipoComissao === 'PERCENTUAL') {
-            const perc = funcionario.percentualComissao ?? toDecimal(0);
-            valorCalculado = base.mul(perc);
-            await tx.comissao.create({
-              data: {
-                ordemServicoId: os.id,
-                osItemId: item.id,
-                funcionarioId: funcionario.id,
-                tipo: 'PERCENTUAL',
-                percentual: perc,
-                valorFixo: null,
-                base,
-                valorCalculado,
-              },
-            });
-          } else {
-            const fixo = funcionario.valorComissao ?? toDecimal(0);
-            valorCalculado = fixo;
-            await tx.comissao.create({
-              data: {
-                ordemServicoId: os.id,
-                osItemId: item.id,
-                funcionarioId: funcionario.id,
-                tipo: 'VALOR_FIXO',
-                percentual: null,
-                valorFixo: fixo,
-                base,
-                valorCalculado,
-              },
-            });
-          }
+        // 4) Comissão: nasce na PRONTA (D-FIN-1); a entrega não gera nem duplica. Rede de segurança para
+        //    OS que ficaram PRONTA antes desta regra (sem nenhuma comissão): gera uma única vez.
+        if ((await tx.comissao.count({ where: { ordemServicoId: os.id } })) === 0) {
+          await this.gerarComissoes(tx, os.id);
         }
 
         return tx.ordemServico.update({
@@ -569,9 +638,15 @@ export class OsService {
 
     if (novoStatus === 'CANCELADA') {
       const updated = await this.prisma.$transaction(async (tx) => {
-        // Liberar alocação de vaga (sem baixar estoque e sem comissão)
+        await this.travarParaTransicao(tx, osId, novoStatus);
+        if ((await contarPagamentosAtivos(tx, osId)) > 0) {
+          throw new BusinessRuleError('OS com pagamento lançado: estorne os pagamentos antes de cancelar');
+        }
+
+        // Liberar alocação de vaga (sem baixar estoque) e remover comissões (D-FIN-1)
         const patio = new PatioService(tx);
         await patio.encerrarAlocacoesAtivasPorOs(os.id);
+        await tx.comissao.deleteMany({ where: { ordemServicoId: os.id } });
 
         return tx.ordemServico.update({
           where: { id: osId },
@@ -584,18 +659,17 @@ export class OsService {
       return { data: updated, message: 'Status atualizado' };
     }
 
-    const updated = await this.prisma.ordemServico.update({
-      where: { id: osId },
-      data: {
-        status: novoStatus,
-        ...(novoStatus === 'APROVADA' ? { aprovadoEm: new Date() } : {}),
-        ...(novoStatus === 'EM_EXECUCAO' ? { iniciadoEm: new Date() } : {}),
-        ...(novoStatus === 'PRONTA' ? { concluidoEm: new Date() } : {}),
-        updatedBy: userId,
-      },
-    });
-
     if (novoStatus === 'PRONTA') {
+      // OS finalizada: (re)calcula a comissão na mesma transação da mudança de status (D-FIN-1).
+      const updated = await this.prisma.$transaction(async (tx) => {
+        await this.travarParaTransicao(tx, osId, novoStatus);
+        await this.gerarComissoes(tx, osId);
+        return tx.ordemServico.update({
+          where: { id: osId },
+          data: { status: 'PRONTA', concluidoEm: new Date(), updatedBy: userId },
+        });
+      });
+
       const destinatarios = await buscarUsuariosPorRoles(this.prisma, ['OWNER', 'MANAGER', 'RECEPTIONIST']);
       const notif = new NotificacaoService(this.prisma);
       await Promise.all(
@@ -609,7 +683,32 @@ export class OsService {
           }),
         ),
       );
+
+      return { data: updated, message: 'Status atualizado' };
     }
+
+    if (os.status === 'PRONTA' && novoStatus === 'EM_EXECUCAO') {
+      // Reabrir OS finalizada: a comissão sai até a OS ser finalizada de novo (D-FIN-1).
+      const updated = await this.prisma.$transaction(async (tx) => {
+        await this.travarParaTransicao(tx, osId, novoStatus);
+        await tx.comissao.deleteMany({ where: { ordemServicoId: osId } });
+        return tx.ordemServico.update({
+          where: { id: osId },
+          data: { status: 'EM_EXECUCAO', concluidoEm: null, updatedBy: userId },
+        });
+      });
+      return { data: updated, message: 'Status atualizado' };
+    }
+
+    const updated = await this.prisma.ordemServico.update({
+      where: { id: osId },
+      data: {
+        status: novoStatus,
+        ...(novoStatus === 'APROVADA' ? { aprovadoEm: new Date() } : {}),
+        ...(novoStatus === 'EM_EXECUCAO' ? { iniciadoEm: new Date() } : {}),
+        updatedBy: userId,
+      },
+    });
 
     return { data: updated, message: 'Status atualizado' };
   }

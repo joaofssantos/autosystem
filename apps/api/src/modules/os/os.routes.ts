@@ -142,8 +142,9 @@ export async function osRoutes(app: FastifyInstance) {
       const res = await service.transitarStatus(params.id, body, req.user!.id);
       if (body.novoStatus === 'ENTREGUE') {
         await invalidateDashboardCache(req.tenantSchema!);
-        await invalidateRelatorioCache(req.tenantSchema!);
       }
+      // Comissões nascem/somem em PRONTA, CANCELADA e reabertura (D-FIN-1) → relatório de produtividade muda.
+      await invalidateRelatorioCache(req.tenantSchema!);
       return res;
     },
   );

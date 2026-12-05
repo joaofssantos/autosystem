@@ -71,6 +71,8 @@ export class RelatoriosService {
   async financeiro(params: FinanceiroQuery) {
     const de = new Date(params.de);
     const ate = new Date(params.ate);
+    const deData = de.toISOString().slice(0, 10);
+    const ateData = ate.toISOString().slice(0, 10);
 
     const row = await this.prisma.$queryRaw<
       Array<{
@@ -80,6 +82,7 @@ export class RelatoriosService {
         descontos: Prisma.Decimal;
         os_count: bigint;
         custo_mercadorias: Prisma.Decimal;
+        recebido: Prisma.Decimal;
       }>
     >`
       WITH receita AS (
@@ -101,8 +104,16 @@ export class RelatoriosService {
         WHERE m.tipo = 'SAIDA'
           AND m.os_id IS NOT NULL
           AND m.created_at BETWEEN ${de} AND ${ate}
+      ),
+      -- Regime de caixa: baixas de títulos (não estornadas) com data de pagamento no período.
+      -- data_pagamento é data de calendário; o período é comparado pelas datas (UTC) de de/ate.
+      recebido AS (
+        SELECT COALESCE(SUM(b.valor), 0) AS recebido
+        FROM baixas_titulo b
+        WHERE b.estornada_em IS NULL
+          AND b.data_pagamento BETWEEN ${deData}::date AND ${ateData}::date
       )
-      SELECT r.*, cp.custo_mercadorias FROM receita r, custo_pecas cp;
+      SELECT r.*, cp.custo_mercadorias, rc.recebido FROM receita r, custo_pecas cp, recebido rc;
     `;
 
     const r = row[0]!;
@@ -119,6 +130,8 @@ export class RelatoriosService {
         custoMercadorias: r.custo_mercadorias.toNumber(),
         osConcluidas: osCount,
         ticketMedio,
+        // Novo (financeiro mínimo): regime de caixa. Os campos acima seguem por OS entregue (competência).
+        recebidoNoPeriodo: r.recebido.toNumber(),
       },
     };
   }
