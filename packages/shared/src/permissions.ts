@@ -58,6 +58,12 @@ export const PERMISSIONS = {
   'crm:read': ['owner', 'manager', 'receptionist'],
   'crm:write': ['owner', 'manager', 'receptionist'],
 
+  // Financeiro (contas a receber, pagamentos da OS, inadimplência)
+  'financeiro:read': ['owner', 'manager', 'receptionist'],
+  'financeiro:write': ['owner', 'manager', 'receptionist'],
+  'financeiro:estornar': ['owner', 'manager'],
+  'financeiro:config': ['owner', 'manager'],
+
   // Configurações
   'config:read': ['owner', 'manager'],
   'config:write': ['owner'],
