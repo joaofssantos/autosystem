@@ -1,6 +1,7 @@
 import {
   Dashboard as DashboardIcon,
   DirectionsCar as PatioIcon,
+  Event as AgendaIcon,
   Handyman as ServicosIcon,
   Inventory2 as EstoqueIcon,
   Assessment as RelatoriosIcon,
@@ -66,6 +67,7 @@ function AppLayout() {
 
   const baseNavItems: NavItem[] = [
     { label: 'Dashboard', to: '/dashboard', icon: <DashboardIcon fontSize="small" /> },
+    { label: 'Agenda', to: '/agenda', icon: <AgendaIcon fontSize="small" /> },
     { label: 'Pátio', to: '/patio', icon: <PatioIcon fontSize="small" /> },
     { label: 'Clientes', to: '/clientes', icon: <ClientesIcon fontSize="small" /> },
     { label: 'Veículos', to: '/veiculos', icon: <PatioIcon fontSize="small" /> },

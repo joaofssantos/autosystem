@@ -40,6 +40,7 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: lazyPage(() => import('./pages/dashboard/DashboardPage.js').then((m) => ({ default: m.DashboardPage }))) },
       { path: 'dashboard', element: lazyPage(() => import('./pages/dashboard/DashboardPage.js').then((m) => ({ default: m.DashboardPage }))) },
+      { path: 'agenda', element: lazyPage(() => import('./pages/agenda/AgendaPage.js').then((m) => ({ default: m.AgendaPage }))) },
       { path: 'patio', element: lazyPage(() => import('./pages/patio/PatioPage.js').then((m) => ({ default: m.PatioPage }))) },
       { path: 'clientes', element: lazyPage(() => import('./pages/clientes/ClientesPage.js').then((m) => ({ default: m.ClientesPage }))) },
       { path: 'clientes/novo', element: lazyPage(() => import('./pages/clientes/ClienteFormPage.js').then((m) => ({ default: m.ClienteFormPage }))) },
