@@ -5,6 +5,7 @@ export function ConfirmDialog(props: {
   title: string;
   message: string;
   loading?: boolean;
+  confirmTestId?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -20,7 +21,7 @@ export function ConfirmDialog(props: {
         <Button onClick={props.onCancel} disabled={props.loading}>
           Cancelar
         </Button>
-        <Button variant="contained" color="error" onClick={props.onConfirm} disabled={props.loading}>
+        <Button variant="contained" color="error" onClick={props.onConfirm} disabled={props.loading} data-testid={props.confirmTestId}>
           Confirmar
         </Button>
       </DialogActions>

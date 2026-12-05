@@ -27,6 +27,15 @@ const FORMAS: FormaPadrao[] = [
   { nome: 'Transferência', tipo: 'TRANSFERENCIA', conta: 'Conta Corrente', maxParcelas: 1, diasPrimeiroVencimento: 0, intervaloDias: 30, baixaAutomatica: true },
 ];
 
+const CATEGORIAS = [
+  { titulo: 'Custo fixo', cor: '#1565c0', natureza: 'FIXA', tipoGasto: 'CUSTO' },
+  { titulo: 'Custo variável', cor: '#00897b', natureza: 'VARIAVEL', tipoGasto: 'CUSTO' },
+  { titulo: 'Despesa administrativa', cor: '#6a1b9a', natureza: 'FIXA', tipoGasto: 'DESPESA' },
+  { titulo: 'Fornecedor', cor: '#ef6c00', natureza: 'VARIAVEL', tipoGasto: 'CUSTO' },
+  { titulo: 'Impostos', cor: '#c62828', natureza: 'VARIAVEL', tipoGasto: 'DESPESA' },
+  { titulo: 'Comissão funcionário', cor: '#2e7d32', natureza: 'VARIAVEL', tipoGasto: 'CUSTO' },
+] as const;
+
 export async function seedFinanceiroPadrao(prisma: PrismaClient, createdBy = 'seed') {
   const contaIds = new Map<string, string>();
   for (const c of CONTAS) {
@@ -59,6 +68,14 @@ export async function seedFinanceiroPadrao(prisma: PrismaClient, createdBy = 'se
       },
     });
     criadas += 1;
+  }
+
+  for (const c of CATEGORIAS) {
+    // Inclui as excluídas na busca: o seed não recria uma categoria que o usuário removeu.
+    const existente = await prisma.categoriaFinanceira.findFirst({
+      where: { titulo: { equals: c.titulo, mode: 'insensitive' } },
+    });
+    if (!existente) await prisma.categoriaFinanceira.create({ data: { ...c, tipo: 'DESPESA', createdBy } });
   }
 
   return { contas: CONTAS.length, formas: FORMAS.length, formasCriadas: criadas };

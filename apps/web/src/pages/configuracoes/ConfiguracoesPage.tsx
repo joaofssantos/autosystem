@@ -76,6 +76,9 @@ export function ConfiguracoesPage() {
     },
   });
 
+  // Ler dirtyFields assina o proxy do react-hook-form; sem isso o keepDirtyValues abaixo não sabe o que preservar.
+  void form.formState.dirtyFields;
+
   useEffect(() => {
     if (!q.data?.data) return;
     const c = q.data.data;
@@ -101,7 +104,8 @@ export function ConfiguracoesPage() {
       msgOrcamento: (c as any).msgOrcamento ?? undefined,
       msgOsEntregue: (c as any).msgOsEntregue ?? undefined,
       msgLembreteRevisao: (c as any).msgLembreteRevisao ?? undefined,
-    });
+      // Uma recarga (ex.: a chave de faturamento salva na hora) não descarta o que ainda não foi salvo.
+    }, { keepDirtyValues: true });
   }, [q.data?.data, form]);
 
   const values = form.watch();
@@ -279,12 +283,12 @@ export function ConfiguracoesPage() {
 
       <TabPanel value={tab} tab="mensagens">
         <Stack spacing={2} sx={{ maxWidth: 860 }}>
-          <TemplateEditor label="Mensagem de orçamento" value={values.msgOrcamento ?? ''} onChange={(v) => form.setValue('msgOrcamento', v)} />
-          <TemplateEditor label="Mensagem OS entregue" value={values.msgOsEntregue ?? ''} onChange={(v) => form.setValue('msgOsEntregue', v)} />
+          <TemplateEditor label="Mensagem de orçamento" value={values.msgOrcamento ?? ''} onChange={(v) => form.setValue('msgOrcamento', v, { shouldDirty: true })} />
+          <TemplateEditor label="Mensagem OS entregue" value={values.msgOsEntregue ?? ''} onChange={(v) => form.setValue('msgOsEntregue', v, { shouldDirty: true })} />
           <TemplateEditor
             label="Mensagem lembrete revisão"
             value={values.msgLembreteRevisao ?? ''}
-            onChange={(v) => form.setValue('msgLembreteRevisao', v)}
+            onChange={(v) => form.setValue('msgLembreteRevisao', v, { shouldDirty: true })}
           />
         </Stack>
       </TabPanel>
