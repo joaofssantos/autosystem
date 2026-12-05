@@ -17,10 +17,11 @@ function AbrirOsDialog({ a, onClose }: { a: AgendamentoDto; onClose: () => void 
   const abrir = useAbrirOs();
   const veiculos = useVeiculosDoCliente(a.clienteId);
   const [veiculoId, setVeiculoId] = useState(a.veiculoId ?? '');
-  const [km, setKm] = useState<string | null>(a.veiculo ? String(a.veiculo.km) : null);
+  // `null` = ainda não digitado: mostra o KM do veículo escolhido.
+  const [km, setKm] = useState<string | null>(null);
 
   const escolhido = (veiculos.data?.data ?? []).find((v) => v.id === veiculoId) as { km?: number } | undefined;
-  const kmValor = km ?? String(escolhido?.km ?? '');
+  const kmValor = km ?? String(escolhido?.km ?? (veiculoId === a.veiculoId ? a.veiculo?.km : undefined) ?? '');
   const kmOk = /^\d+$/.test(kmValor);
 
   const criar = async () => {
@@ -39,7 +40,14 @@ function AbrirOsDialog({ a, onClose }: { a: AgendamentoDto; onClose: () => void 
         <Stack spacing={2} sx={{ pt: 1 }}>
           {abrir.isError ? <Alert severity="error">{apiErrorMessage(abrir.error)}</Alert> : null}
           {!a.veiculoId ? <Alert severity="info">A OS precisa de um veículo: escolha ou cadastre.</Alert> : null}
-          <VeiculoSelect clienteId={a.clienteId} value={veiculoId} onChange={setVeiculoId} />
+          <VeiculoSelect
+            clienteId={a.clienteId}
+            value={veiculoId}
+            onChange={(id) => {
+              setVeiculoId(id);
+              setKm(null); // o KM digitado era do outro veículo
+            }}
+          />
           <TextField type="number" label="KM de entrada" value={kmValor} onChange={(e) => setKm(e.target.value)} />
         </Stack>
       </DialogContent>

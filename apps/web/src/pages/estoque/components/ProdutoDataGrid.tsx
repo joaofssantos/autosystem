@@ -17,14 +17,17 @@ import {
 } from '@mui/material';
 import { DataGrid, type GridColDef } from '@mui/x-data-grid';
 import { useMemo, useState } from 'react';
-import { Controller, useForm } from 'react-hook-form';
+import { Controller, useForm, type UseFormReturn } from 'react-hook-form';
 import { z } from 'zod';
 
-import { ProdutoSchema, type ProdutoInput } from '@oficina/shared';
+import { calcularMargens, LucroPadraoSchema, ProdutoSchema, type ProdutoInput } from '@oficina/shared';
+import { useConfiguracao } from '../../../hooks/useConfiguracao.js';
 import { useAtualizarProduto, useCriarProduto, useProdutos } from '../../../hooks/useEstoque.js';
+import { useCan } from '../../../lib/permissions.js';
 import type { ProdutoRow } from '../../../services/estoque.service.js';
 import { EstoqueAlertaBadge } from './EstoqueAlertaBadge.js';
 import { EstoqueAtualChip } from './EstoqueAtualChip.js';
+import { formatPct, numeroDoCampo, Precificacao } from './Precificacao.js';
 
 function getErrorMessage(err: unknown, fallback: string) {
   const anyErr = err as {
@@ -47,7 +50,9 @@ function EmptyOverlay() {
 
 const ProdutoFormSchema = ProdutoSchema.extend({
   precoCompra: z.coerce.number().min(0),
-  precoVenda: z.coerce.number().min(0),
+  // Vazio = não enviar o preço (a API calcula pelo lucro) / sem lucro padrão.
+  precoVenda: z.preprocess((v) => (v === '' ? undefined : v), z.coerce.number().min(0).optional()),
+  lucroPadrao: z.preprocess((v) => (v === '' || v === undefined ? null : Number(v)), LucroPadraoSchema),
   estoqueMinimo: z.coerce.number().min(0),
 });
 
@@ -88,7 +93,8 @@ export function ProdutoDataGrid() {
       categoria: 'PECA',
       unidade: 'UN',
       precoCompra: 0,
-      precoVenda: 0,
+      precoVenda: '' as unknown as number,
+      lucroPadrao: '' as unknown as number,
       estoqueMinimo: 0,
       localizacao: undefined,
     },
@@ -104,11 +110,19 @@ export function ProdutoDataGrid() {
       categoria: 'PECA',
       unidade: 'UN',
       precoCompra: 0,
-      precoVenda: 0,
+      precoVenda: '' as unknown as number,
+      lucroPadrao: '' as unknown as number,
       estoqueMinimo: 0,
       localizacao: undefined,
     },
   });
+
+  // Só quem edita produto precisa do método (e pode lê-lo).
+  const podeEditar = useCan('estoque:write');
+  const metodo = useConfiguracao({ enabled: podeEditar }).data?.data.metodoPreco;
+  // Valores carregados na edição: o que não mudou não é enviado, e a API decide se recalcula.
+  const [original, setOriginal] = useState<{ precoCompra: number; precoVenda: number; lucroPadrao: number | null } | null>(null);
+  const [precoDigitado, setPrecoDigitado] = useState(false);
 
   const cols = useMemo<GridColDef<ProdutoRow>[]>(
     () => [
@@ -140,6 +154,13 @@ export function ProdutoDataGrid() {
         valueGetter: (_value, row) => row.precoVenda,
         renderCell: (p) => `R$ ${String(p.value ?? 0)}`,
       },
+      ...(['margem', 'markup'] as const).map((campo): GridColDef<ProdutoRow> => ({
+        field: campo,
+        headerName: campo === 'margem' ? 'Margem' : 'Markup',
+        width: 100,
+        sortable: false,
+        valueGetter: (_value, row) => formatPct(calcularMargens(Number(row.precoCompra), Number(row.precoVenda))[campo]),
+      })),
       {
         field: 'actions',
         headerName: 'Ações',
@@ -154,6 +175,12 @@ export function ProdutoDataGrid() {
             onClick={() => {
               setEditingId(String(p.row.id));
               setEditOpen(true);
+              setPrecoDigitado(false);
+              setOriginal({
+                precoCompra: Number(p.row.precoCompra ?? 0),
+                precoVenda: Number(p.row.precoVenda ?? 0),
+                lucroPadrao: p.row.lucroPadrao == null ? null : Number(p.row.lucroPadrao),
+              });
               editForm.reset({
                 codigo: p.row.codigo ?? undefined,
                 partNumber: p.row.partNumber ?? undefined,
@@ -163,6 +190,7 @@ export function ProdutoDataGrid() {
                 unidade: p.row.unidade,
                 precoCompra: Number(p.row.precoCompra ?? 0),
                 precoVenda: Number(p.row.precoVenda ?? 0),
+                lucroPadrao: p.row.lucroPadrao == null ? ('' as unknown as number) : Number(p.row.lucroPadrao),
                 estoqueMinimo: Number(p.row.estoqueMinimo ?? 0),
                 localizacao: p.row.localizacao ?? undefined,
               });
@@ -189,13 +217,74 @@ export function ProdutoDataGrid() {
   const submitEdit = editForm.handleSubmit(async (values) => {
     if (!editingId) return;
     try {
-      await atualizar.mutateAsync({ id: editingId, data: values as Partial<ProdutoInput> });
+      const data = { ...(values as ProdutoInput) } as Partial<ProdutoInput>;
+      // Preço não tocado e lucro igual ficam fora do corpo (preço manual só quando a pessoa o informa).
+      if (!precoDigitado) delete data.precoVenda;
+      if (data.lucroPadrao === original?.lucroPadrao) delete data.lucroPadrao;
+      await atualizar.mutateAsync({ id: editingId, data });
       setEditOpen(false);
       setEditingId(null);
     } catch {
       // erro já refletido via `atualizar.isError`/`atualizar.error`
     }
   });
+
+  const mudouBase = (custo: unknown, lucro: unknown) =>
+    !!original && (numeroDoCampo(custo) !== original.precoCompra || numeroDoCampo(lucro) !== original.lucroPadrao);
+
+  const camposPreco = (form: UseFormReturn<ProdutoForm>, edicao: boolean) => {
+    const custo = form.watch('precoCompra');
+    const lucro = form.watch('lucroPadrao');
+    const precoVenda = form.watch('precoVenda');
+    return (
+      <>
+        <Controller control={form.control} name="precoCompra" render={({ field }) => <TextField {...field} type="number" label="Preço compra" />} />
+        <Controller
+          control={form.control}
+          name="lucroPadrao"
+          render={({ field, fieldState }) => (
+            <TextField
+              {...field}
+              value={field.value ?? ''}
+              type="number"
+              label="Lucro padrão (%)"
+              error={!!fieldState.error}
+              helperText={fieldState.error?.message}
+            />
+          )}
+        />
+        <Controller
+          control={form.control}
+          name="precoVenda"
+          render={({ field }) => (
+            <TextField
+              {...field}
+              value={field.value ?? ''}
+              type="number"
+              label="Preço venda"
+              onChange={(e) => {
+                setPrecoDigitado(e.target.value !== '');
+                field.onChange(e);
+              }}
+            />
+          )}
+        />
+        <Precificacao
+          custo={custo}
+          lucro={lucro}
+          precoVenda={precoVenda}
+          metodo={metodo}
+          recalcula={
+            edicao ? !precoDigitado && mudouBase(custo, lucro) : numeroDoCampo(precoVenda) === null
+          }
+          onUsar={(v) => {
+            setPrecoDigitado(true);
+            form.setValue('precoVenda', v, { shouldDirty: true });
+          }}
+        />
+      </>
+    );
+  };
 
   const listarErro = produtosQuery.isError ? getErrorMessage(produtosQuery.error, 'Erro ao carregar produtos.') : null;
   const criarErro = criar.isError ? getErrorMessage(criar.error, 'Erro ao criar produto.') : null;
@@ -239,7 +328,10 @@ export function ProdutoDataGrid() {
           control={<Switch checked={apenasAlertas} onChange={(_, v) => setApenasAlertas(v)} />}
           label="Apenas alertas"
         />
-        <Button startIcon={<Add />} variant="contained" onClick={() => setCreateOpen(true)}>
+        <Button startIcon={<Add />} variant="contained" onClick={() => {
+          setPrecoDigitado(false);
+          setCreateOpen(true);
+        }}>
           Novo
         </Button>
       </Stack>
@@ -301,8 +393,7 @@ export function ProdutoDataGrid() {
               )}
             />
             <Controller control={createForm.control} name="unidade" render={({ field }) => <TextField {...field} label="Unidade" />} />
-            <Controller control={createForm.control} name="precoCompra" render={({ field }) => <TextField {...field} type="number" label="Preço compra" />} />
-            <Controller control={createForm.control} name="precoVenda" render={({ field }) => <TextField {...field} type="number" label="Preço venda" />} />
+            {camposPreco(createForm, false)}
             <Controller control={createForm.control} name="estoqueMinimo" render={({ field }) => <TextField {...field} type="number" label="Estoque mínimo" />} />
             <Controller control={createForm.control} name="localizacao" render={({ field }) => <TextField {...field} label="Localização" />} />
           </Stack>
@@ -344,8 +435,7 @@ export function ProdutoDataGrid() {
               )}
             />
             <Controller control={editForm.control} name="unidade" render={({ field }) => <TextField {...field} label="Unidade" />} />
-            <Controller control={editForm.control} name="precoCompra" render={({ field }) => <TextField {...field} type="number" label="Preço compra" />} />
-            <Controller control={editForm.control} name="precoVenda" render={({ field }) => <TextField {...field} type="number" label="Preço venda" />} />
+            {camposPreco(editForm, true)}
             <Controller control={editForm.control} name="estoqueMinimo" render={({ field }) => <TextField {...field} type="number" label="Estoque mínimo" />} />
             <Controller control={editForm.control} name="localizacao" render={({ field }) => <TextField {...field} label="Localização" />} />
           </Stack>

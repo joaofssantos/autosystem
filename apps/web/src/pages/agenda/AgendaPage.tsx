@@ -116,11 +116,16 @@ export function AgendaPage() {
 
         <Paper variant="outlined" data-testid="agenda-atrasados" sx={{ p: 1, width: { xs: '100%', lg: 240 } }}>
           <Typography variant="subtitle2" fontWeight={800} sx={{ mb: 1 }}>
-            Atrasados ({atrasados.data?.length ?? 0})
+            Atrasados ({atrasados.data?.meta.total ?? 0})
           </Typography>
           {atrasados.isError ? <Alert severity="warning">Não foi possível carregar.</Alert> : null}
           <Stack spacing={1}>
-            {(atrasados.data ?? []).map((a) => (
+            {atrasados.data && atrasados.data.meta.total > atrasados.data.data.length ? (
+              <Typography variant="caption" color="text.secondary">
+                Mostrando os 100 mais antigos.
+              </Typography>
+            ) : null}
+            {(atrasados.data?.data ?? []).map((a) => (
               <ItemAgenda key={a.id} a={a} comData onClick={() => setAberto({ tipo: 'detalhe', a })} />
             ))}
           </Stack>

@@ -12,8 +12,8 @@ const keys = {
   config: ['configuracoes'] as const,
 };
 
-export function useConfiguracao() {
-  return useQuery({ queryKey: keys.config, queryFn: buscarConfiguracao });
+export function useConfiguracao(opcoes: { enabled?: boolean } = {}) {
+  return useQuery({ queryKey: keys.config, queryFn: buscarConfiguracao, ...opcoes });
 }
 
 export function useAtualizarConfig() {
