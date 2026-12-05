@@ -90,7 +90,8 @@ export function LimitesDescontoSection() {
         <LinhaLimite
           key={u.id}
           testId={`limite-usuario-${u.id}`}
-          titulo={`${u.nome} (${u.email})`}
+          // Endereço interno de quem entrou sem e-mail no token não é mostrado.
+          titulo={u.email.endsWith('@sem-email.invalid') ? u.nome : `${u.nome} (${u.email})`}
           pecas={u.limiteDescontoPecas}
           servicos={u.limiteDescontoServicos}
           salvar={async (body) => {

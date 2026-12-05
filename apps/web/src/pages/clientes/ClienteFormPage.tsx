@@ -23,6 +23,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 
 import { ClienteSchema, type ClienteInput } from '@oficina/shared';
 import { apiErrorMessage } from '../../lib/errors.js';
+import { resolveRole } from '../../lib/permissions.js';
 import { useAtualizarCliente, useCliente, useCriarCliente } from '../../hooks/useClientes.js';
 
 function toIsoDate(value: Date | null): string | undefined {
@@ -70,6 +71,8 @@ export function ClienteFormPage() {
   const [financeiroAberto, setFinanceiroAberto] = useState(false);
 
   const busy = criar.isPending || atualizar.isPending;
+  // Mesma regra da API: só dono e gerente mudam o limite de desconto do cliente.
+  const podeLimitar = ['owner', 'manager'].includes(resolveRole());
 
   // O reset precisa rodar em efeito: fazê-lo durante o render (com `watch` na tela) gera loop de re-render.
   const dadosCliente = cliente.data?.data;
@@ -238,10 +241,14 @@ export function ClienteFormPage() {
                     <TextField
                       label={label}
                       type="number"
+                      disabled={!podeLimitar}
                       value={field.value ?? ''}
                       onChange={(e) => field.onChange(e.target.value === '' ? null : Number(e.target.value))}
                       error={Boolean(fieldState.error)}
-                      helperText={fieldState.error?.message ?? 'Vazio = sem limite para este cliente.'}
+                      helperText={
+                        fieldState.error?.message ??
+                        (podeLimitar ? 'Vazio = sem limite para este cliente.' : 'Só o dono ou o gerente alteram este limite.')
+                      }
                       inputProps={{ min: 0, max: 100, step: '0.01' }}
                     />
                   )}

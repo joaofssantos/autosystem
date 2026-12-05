@@ -83,17 +83,23 @@ test.describe('Limites de desconto', () => {
   test('usuário limitado vê o limite e o erro; o dono consegue gravar acima', async ({ page, request }) => {
     test.skip(!CHAVE || !process.env.DATABASE_URL, 'precisa de E2E_CLERK_PRIVATE_KEY_FILE e DATABASE_URL');
     const sub = `e2e-recep-${randomInt(0, 1e8)}`;
-    const prisma = new PrismaClient();
-    const usuario = await prisma.usuario
-      .create({ data: { clerkId: sub, nome: `Recepção ${sub}`, email: `${sub}@teste.local`, role: 'RECEPTIONIST' } })
-      .finally(() => prisma.$disconnect());
+    // Sem linha prévia: o primeiro acesso da recepção cria o usuário, que passa a aparecer para o dono.
+    const primeiro = await request.get(`${API}/api/v1/os`, {
+      headers: { Authorization: `Bearer ${tokenDe(sub, 'receptionist')}` },
+    });
+    expect(primeiro.ok(), await primeiro.text()).toBeTruthy();
+    const usuarios = await (await request.get(`${API}/api/v1/usuarios`, { headers })).json();
+    const usuario = (usuarios.data as Array<{ id: string; email: string }>).find((u) => u.email.startsWith(sub));
+    expect(usuario, 'usuário criado no primeiro acesso').toBeTruthy();
     const { os } = await criarOs(request);
 
     // O dono grava o limite do usuário pela tela de configurações.
     await loginMock(page);
     await page.goto('/configuracoes');
     await page.getByRole('tab', { name: 'Operacional' }).click();
-    const linha = page.getByTestId(`limite-usuario-${usuario.id}`);
+    const linha = page.getByTestId(`limite-usuario-${usuario!.id}`);
+    // Sem e-mail no token: a tela não mostra o endereço interno.
+    await expect(linha).not.toContainText('sem-email.invalid');
     await linha.getByLabel('Serviços (%)').fill('10');
     await linha.getByRole('button', { name: 'Salvar limite' }).click();
     await expect(page.getByText('Limite salvo.')).toBeVisible();
@@ -111,6 +117,27 @@ test.describe('Limites de desconto', () => {
     await page.getByLabel('Desconto global (0–1)').fill('0.2');
     await page.getByRole('button', { name: 'Salvar', exact: true }).click();
     await expect(page.getByRole('alert').filter({ hasText: 'Desconto de 20% geral da OS' })).toBeVisible();
+
+    // Remover o item sem desconto concentraria item + geral acima do teto: a tela mostra o motivo.
+    const tipos = await (await request.get(`${API}/api/v1/servicos`, { headers, params: { page: 1, pageSize: 1 } })).json();
+    const servico = (descricao: string, precoUnitario: number, desconto: number) =>
+      enviar(request, `/api/v1/os/${os.id}/itens`, {
+        tipo: 'MAO_OBRA',
+        tipoServicoId: tipos.data[0].id,
+        descricao,
+        quantidade: 1,
+        precoUnitario,
+        desconto,
+      });
+    await servico('Sem desconto grande', 900, 0);
+    await servico('Com desconto', 100, 0.1);
+    await enviar(request, `/api/v1/os/${os.id}`, { desconto: 0.1 }, 'PUT');
+    await page.reload();
+    page.once('dialog', (d) => d.accept());
+    const grande = page.locator('[data-testid^="os-item-"]').filter({ hasText: 'Sem desconto grande' });
+    await grande.getByRole('button', { name: 'Remover' }).click();
+    await expect(grande.getByRole('alert')).toContainText('efetivo: item + geral');
+    await enviar(request, `/api/v1/os/${os.id}`, { desconto: 0 }, 'PUT');
 
     await page.unrouteAll();
     await page.evaluate(() => localStorage.removeItem('dev-role'));
@@ -151,6 +178,13 @@ test.describe('Limites de desconto', () => {
     await expect(page).toHaveURL(new RegExp(`/clientes/${cliente.id}$`));
     const salvo = await (await request.get(`${API}/api/v1/clientes/${cliente.id}`, { headers })).json();
     expect(salvo.data.limiteDescontoPecas).toBeNull();
+
+    // Recepção vê, mas não altera o limite; o resto do cadastro continua salvando.
+    await page.evaluate(() => localStorage.setItem('dev-role', 'receptionist'));
+    await page.goto(`/clientes/${cliente.id}/editar`);
+    await page.getByTestId('cliente-financeiro').getByRole('button', { name: 'Financeiro' }).click();
+    await expect(campo).toBeDisabled();
+    await page.evaluate(() => localStorage.removeItem('dev-role'));
   });
 
   test('portal: item incluído depois da abertura → aviso e a tela recarrega', async ({ page, request }) => {
@@ -190,6 +224,15 @@ test.describe('Limites de desconto', () => {
     await expect(page.getByText('O orçamento mudou, recarregue a página')).toBeVisible();
     await expect(page.getByRole('checkbox', { name: /Item novo/ })).toBeVisible();
     await expect(page.getByTestId('portal-total')).toHaveText('R$ 200,00');
+    await page.getByRole('button', { name: 'Aprovar orçamento' }).click();
+    // Mudança só de preço também pede nova conferência.
+    const os2 = await (await request.get(`${API}/api/v1/os/${os.id}`, { headers })).json();
+    const novo = (os2.data.itens as Array<{ id: string; descricao: string }>).find((i) => i.descricao === 'Item novo')!;
+    await expect(page.getByTestId('portal-total')).toHaveText('R$ 200,00');
+    await enviar(request, `/api/v1/os/${os.id}/itens/${novo.id}`, { tipo: 'MAO_OBRA', precoUnitario: 800 }, 'PUT');
+    await page.getByRole('button', { name: 'Confirmar' }).click();
+    await expect(page.getByText('O orçamento mudou, recarregue a página')).toBeVisible();
+    await expect(page.getByTestId('portal-total')).toHaveText('R$ 900,00');
     await page.getByRole('button', { name: 'Aprovar orçamento' }).click();
     await page.getByRole('button', { name: 'Confirmar' }).click();
     await expect(page.getByText('Status: APROVADA')).toBeVisible();

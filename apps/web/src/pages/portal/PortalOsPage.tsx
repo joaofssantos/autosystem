@@ -160,6 +160,7 @@ export function PortalOsPage() {
                     id,
                     marcados.map((i) => i.id),
                     itens.map((i) => i.id),
+                    data.updatedAt,
                   );
                 } catch (e) {
                   const erro = e as { status?: number; serverMessage?: string };
