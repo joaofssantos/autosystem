@@ -1,15 +1,10 @@
 import type { PrismaClient } from '@prisma/client';
-import { Queue, Worker } from 'bullmq';
+import { Queue } from 'bullmq';
 
 import { redis } from '../lib/redis.js';
-import { falharSeAlgumTenantFalhou, getPrismaClient, paraCadaTenant } from '../lib/prisma-tenant.js';
+import { registrarRodadaGlobal, type RodadaGlobalJobData } from './agendamento.js';
 
-// `tenantSchema` ausente = rodada agendada para todos os tenants.
-type EstoqueAlertaJobData = {
-  tenantSchema?: string;
-};
-
-export const estoqueAlertaQueue = new Queue<EstoqueAlertaJobData>('estoque-alerta', {
+export const estoqueAlertaQueue = new Queue<RodadaGlobalJobData>('estoque-alerta', {
   connection: redis,
 });
 
@@ -30,21 +25,13 @@ export async function verificarAlertasEstoque(prisma: PrismaClient, tenantSchema
   return alertas.length;
 }
 
-export async function registerEstoqueAlertaJob() {
-  // Agenda diário às 08:00 (cron), para todos os tenants.
-  await estoqueAlertaQueue.add('verificar-alertas', {}, { repeat: { pattern: '0 8 * * *' } });
-
-  // Worker local para processar o job e logar alertas.
-  // (Notificações WhatsApp serão implementadas no MOD-11.)
-  new Worker<EstoqueAlertaJobData>(
-    'estoque-alerta',
-    async (job) => {
-      if (job.data.tenantSchema) {
-        return verificarAlertasEstoque(getPrismaClient(job.data.tenantSchema), job.data.tenantSchema);
-      }
-      const res = await paraCadaTenant((prisma, schema) => verificarAlertasEstoque(prisma, schema), { nome: 'estoque-alerta' });
-      falharSeAlgumTenantFalhou('estoque-alerta', res);
-    },
-    { connection: redis },
-  );
+// Diário às 08:00, em todos os tenants. Só loga (notificações WhatsApp ficam para o MOD-11).
+export function registerEstoqueAlertaJob() {
+  return registrarRodadaGlobal({
+    queue: estoqueAlertaQueue,
+    schedulerId: 'estoque-alerta-diario',
+    nomeJob: 'verificar-alertas',
+    pattern: '0 8 * * *',
+    fn: (prisma, schema) => verificarAlertasEstoque(prisma, schema),
+  });
 }

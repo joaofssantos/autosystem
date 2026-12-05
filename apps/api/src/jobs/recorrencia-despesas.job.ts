@@ -1,13 +1,11 @@
-import { Queue, Worker } from 'bullmq';
+import { Queue } from 'bullmq';
 
 import { redis } from '../lib/redis.js';
-import { falharSeAlgumTenantFalhou, getPrismaClient, paraCadaTenant } from '../lib/prisma-tenant.js';
+import { paraCadaTenant } from '../lib/prisma-tenant.js';
 import { gerarRecorrencias } from '../modules/financeiro/pagar.service.js';
+import { registrarRodadaGlobal, type RodadaGlobalJobData } from './agendamento.js';
 
-// `tenantSchema` ausente = rodada agendada para todos os tenants.
-type RecorrenciaDespesasJobData = { tenantSchema?: string };
-
-export const recorrenciaDespesasQueue = new Queue<RecorrenciaDespesasJobData>('recorrencia-despesas', {
+export const recorrenciaDespesasQueue = new Queue<RodadaGlobalJobData>('recorrencia-despesas', {
   connection: redis,
 });
 
@@ -19,18 +17,13 @@ export function processarRecorrencias(opts: { schemas?: string[]; dataHoje?: str
   });
 }
 
-// Diário: mantém as próximas ocorrências das despesas recorrentes sem fim (idempotente).
-export async function registerRecorrenciaDespesasJob() {
-  await recorrenciaDespesasQueue.add('gerar', {}, { repeat: { pattern: '0 3 * * *' } });
-
-  new Worker<RecorrenciaDespesasJobData>(
-    'recorrencia-despesas',
-    async (job) => {
-      if (job.data.tenantSchema) return gerarRecorrencias(getPrismaClient(job.data.tenantSchema));
-      const res = await processarRecorrencias();
-      falharSeAlgumTenantFalhou('recorrencia-despesas', res);
-      return res.ok.map((o) => ({ schema: o.schema, geradas: o.resultado }));
-    },
-    { connection: redis },
-  );
+// Diário: mantém as próximas ocorrências das despesas recorrentes sem fim (idempotente), em todos os tenants.
+export function registerRecorrenciaDespesasJob() {
+  return registrarRodadaGlobal({
+    queue: recorrenciaDespesasQueue,
+    schedulerId: 'recorrencia-despesas-diaria',
+    nomeJob: 'gerar',
+    pattern: '0 3 * * *',
+    fn: (prisma) => gerarRecorrencias(prisma),
+  });
 }

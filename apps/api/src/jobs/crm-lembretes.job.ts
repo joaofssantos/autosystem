@@ -1,16 +1,11 @@
 import type { PrismaClient } from '@prisma/client';
-import { Queue, Worker } from 'bullmq';
+import { Queue } from 'bullmq';
 
 import { redis } from '../lib/redis.js';
-import { falharSeAlgumTenantFalhou, getPrismaClient, paraCadaTenant } from '../lib/prisma-tenant.js';
+import { registrarRodadaGlobal, type RodadaGlobalJobData } from './agendamento.js';
 import { whatsappQueue } from './whatsapp.job.js';
 
-// `tenantSchema` ausente = rodada agendada para todos os tenants.
-type CrmLembretesJobData = {
-  tenantSchema?: string;
-};
-
-export const crmLembretesQueue = new Queue<CrmLembretesJobData>('crm-lembretes', { connection: redis });
+export const crmLembretesQueue = new Queue<RodadaGlobalJobData>('crm-lembretes', { connection: redis });
 
 /** Lembretes de CRM de UM tenant (cliente Prisma do próprio tenant). */
 export async function verificarLembretesCrm(prisma: PrismaClient, tenantSchema: string) {
@@ -79,18 +74,13 @@ export async function verificarLembretesCrm(prisma: PrismaClient, tenantSchema: 
   // Implementação completa será refinada conforme módulo de pesquisa + regras de revisão.
 }
 
-export async function registerCrmLembretesJob() {
-  await crmLembretesQueue.add('verificar', {}, { repeat: { pattern: '0 9 * * *' } });
-
-  new Worker<CrmLembretesJobData>(
-    'crm-lembretes',
-    async (job) => {
-      if (job.data.tenantSchema) {
-        return verificarLembretesCrm(getPrismaClient(job.data.tenantSchema), job.data.tenantSchema);
-      }
-      const res = await paraCadaTenant((prisma, schema) => verificarLembretesCrm(prisma, schema), { nome: 'crm-lembretes' });
-      falharSeAlgumTenantFalhou('crm-lembretes', res);
-    },
-    { connection: redis },
-  );
+// Diário às 09:00, em todos os tenants.
+export function registerCrmLembretesJob() {
+  return registrarRodadaGlobal({
+    queue: crmLembretesQueue,
+    schedulerId: 'crm-lembretes-diario',
+    nomeJob: 'verificar',
+    pattern: '0 9 * * *',
+    fn: (prisma, schema) => verificarLembretesCrm(prisma, schema),
+  });
 }
