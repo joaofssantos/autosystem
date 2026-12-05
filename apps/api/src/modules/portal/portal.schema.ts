@@ -6,7 +6,7 @@ export const SolicitarOtpBodySchema = z.object({
 
 export const VerificarOtpBodySchema = z.object({
   telefone: z.string().min(8).max(40),
-  otp: z.string().regex(/^\\d{6}$/),
+  otp: z.string().regex(/^\d{6}$/),
 });
 
 export const OsParamsSchema = z.object({

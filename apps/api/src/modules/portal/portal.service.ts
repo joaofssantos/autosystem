@@ -2,9 +2,15 @@ import type { PrismaClient } from '@prisma/client';
 
 import { BusinessRuleError, NotFoundError } from '../../lib/errors.js';
 import { env } from '../../lib/env.js';
+import { redis } from '../../lib/redis.js';
 import { signJwt } from './portal.jwt.js';
 import { OsService } from '../os/os.service.js';
 import { NotificacaoService, buscarUsuariosPorRoles } from '../notificacoes/notificacoes.service.js';
+
+// Com 6 dígitos e sem limite de tentativas o código seria adivinhável: 5 tentativas por telefone
+// (por oficina) a cada 10 minutos. Pedir outro código não zera o contador; acertar zera.
+const OTP_MAX_TENTATIVAS = 5;
+const OTP_JANELA_S = 10 * 60;
 
 function normalizePhone(input: string): string {
   return input.replace(/[^\d+]/g, '');
@@ -41,6 +47,11 @@ export class PortalService {
   async verificarOtp(telefone: string, otp: string, tenantSchema: string) {
     const tel = normalizePhone(telefone);
 
+    const chave = `portal:otp-tentativas:${tenantSchema}:${tel}`;
+    const tentativas = await redis.incr(chave);
+    if (tentativas === 1) await redis.expire(chave, OTP_JANELA_S);
+    if (tentativas > OTP_MAX_TENTATIVAS) throw new BusinessRuleError('OTP inválido ou expirado');
+
     const record = await this.prisma.portalOtp.findFirst({
       where: { telefone: tel, otp, usado: false, expiresAt: { gt: new Date() } },
       orderBy: { createdAt: 'desc' },
@@ -48,6 +59,7 @@ export class PortalService {
     if (!record) throw new BusinessRuleError('OTP inválido ou expirado');
 
     await this.prisma.portalOtp.update({ where: { id: record.id }, data: { usado: true } });
+    await redis.del(chave);
 
     const cliente = await this.prisma.cliente.findFirst({
       where: {
