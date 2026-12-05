@@ -1,9 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-import { authMiddleware, requirePermission, tenantMiddleware } from '../../middleware/tenant.middleware.js';
+import {
+  authMiddleware,
+  requirePermission,
+  tenantMiddleware,
+  vincularTenantPublico,
+} from '../../middleware/tenant.middleware.js';
 import { resolveSchemaFromHost } from '../../lib/tenant-host.js';
-import { getPrismaClient } from '../../lib/prisma-tenant.js';
 import { NotFoundError } from '../../lib/errors.js';
 import { ChecklistService } from './checklist.service.js';
 import {
@@ -190,8 +194,7 @@ export async function dviPublicRoutes(app: FastifyInstance) {
   app.get('/dvi/:token', async (req) => {
     const params = DviParamsSchema.parse(req.params);
     const schema = resolveSchemaFromHost(req.headers.host ?? req.hostname);
-    if (!schema) throw new NotFoundError('Token não encontrado');
-    const service = new ChecklistService(getPrismaClient(schema));
+    const service = new ChecklistService(await vincularTenantPublico(req, schema));
     return service.buscarDviPublico(params.token);
   });
 
@@ -199,8 +202,7 @@ export async function dviPublicRoutes(app: FastifyInstance) {
     const params = DviParamsSchema.parse(req.params);
     const body = AprovarDviBodySchema.parse(req.body);
     const schema = resolveSchemaFromHost(req.headers.host ?? req.hostname);
-    if (!schema) throw new NotFoundError('Token não encontrado');
-    const service = new ChecklistService(getPrismaClient(schema));
+    const service = new ChecklistService(await vincularTenantPublico(req, schema));
     return service.aprovarDvi(params.token, body);
   });
 }

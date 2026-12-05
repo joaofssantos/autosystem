@@ -37,7 +37,7 @@ export async function pesquisaRoutes(app: FastifyInstance) {
     async (req) => {
       const params = JobParamsSchema.parse(req.params);
       const service = new PesquisaService(req.prisma!);
-      return service.statusJob(params.jobId);
+      return service.statusJob(params.jobId, req.tenantSchema!);
     },
   );
 

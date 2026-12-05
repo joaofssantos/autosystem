@@ -1,9 +1,11 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
+import { hasPermission } from '@oficina/shared';
+
 import { authMiddleware, requirePermission, tenantMiddleware } from '../../middleware/tenant.middleware.js';
 import { cacheGet, cacheSet } from '../../lib/redis.js';
-import { BusinessRuleError, NotFoundError } from '../../lib/errors.js';
+import { BusinessRuleError, ForbiddenError, NotFoundError } from '../../lib/errors.js';
 import { RelatoriosService } from './relatorios.service.js';
 import {
   ClientesQuerySchema,
@@ -18,6 +20,7 @@ import { exportarRelatorioQueue } from '../../jobs/exportar-relatorio.job.js';
 
 const VeiculoParamsSchema = z.object({ veiculoId: z.string().uuid() });
 const JobParamsSchema = z.object({ jobId: z.string().min(1) });
+const TIPOS_FINANCEIROS: ReadonlySet<string> = new Set(['financeiro', 'dre']);
 
 async function withCache<T>(key: string, compute: () => Promise<T>): Promise<T> {
   const cached = await cacheGet<T>(key);
@@ -139,7 +142,7 @@ export async function relatoriosRoutes(app: FastifyInstance) {
         throw new BusinessRuleError('PDF é gerado no frontend; use formato csv no backend');
       }
 
-      if ((body.tipo === 'financeiro' || body.tipo === 'dre') && req.user?.role !== 'owner' && req.user?.role !== 'manager') {
+      if (TIPOS_FINANCEIROS.has(body.tipo) && !hasPermission(req.user!.role, 'relatorio:financeiro')) {
         throw new BusinessRuleError('Sem permissão para exportar relatório financeiro');
       }
 
@@ -159,7 +162,12 @@ export async function relatoriosRoutes(app: FastifyInstance) {
     async (req) => {
       const params = JobParamsSchema.parse(req.params);
       const job = await exportarRelatorioQueue.getJob(params.jobId);
-      if (!job) throw new NotFoundError('Job não encontrado');
+      // Ids de job são sequenciais e a fila é compartilhada: job de outra oficina = inexistente.
+      if (!job || job.data.tenantSchema !== req.tenantSchema) throw new NotFoundError('Job não encontrado');
+      // Mesmo critério do POST: export financeiro/DRE só com permissão financeira.
+      if (TIPOS_FINANCEIROS.has(job.data.tipo) && !hasPermission(req.user!.role, 'relatorio:financeiro')) {
+        throw new ForbiddenError('Sem permissão para exportar relatório financeiro');
+      }
 
       const state = await job.getState();
       if (state === 'completed') {

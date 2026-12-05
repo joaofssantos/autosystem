@@ -2,7 +2,7 @@ import { Queue, Worker } from 'bullmq';
 import { z } from 'zod';
 
 import { redis } from '../lib/redis.js';
-import { getPrismaClient } from '../lib/prisma-tenant.js';
+import { comClienteTenant } from '../lib/prisma-tenant.js';
 import { WhatsappService } from '../lib/whatsapp.js';
 
 const WhatsappJobSchema = z.object({
@@ -25,37 +25,37 @@ export async function registerWhatsappJob() {
     'whatsapp',
     async (job) => {
       const data = WhatsappJobSchema.parse(job.data);
-      const prisma = getPrismaClient(data.tenantSchema);
+      await comClienteTenant(data.tenantSchema, async (prisma) => {
+        const interacao =
+          data.clienteId
+            ? await prisma.interacaoCrm.create({
+                data: {
+                  clienteId: data.clienteId,
+                  tipo: data.interacaoTipo,
+                  canal: 'whatsapp',
+                  mensagem: data.mensagem,
+                  status: 'ENVIADO',
+                  osId: data.osId ?? null,
+                  createdBy: data.createdBy ?? null,
+                },
+              })
+            : null;
 
-      const interacao =
-        data.clienteId
-          ? await prisma.interacaoCrm.create({
-              data: {
-                clienteId: data.clienteId,
-                tipo: data.interacaoTipo,
-                canal: 'whatsapp',
-                mensagem: data.mensagem,
-                status: 'ENVIADO',
-                osId: data.osId ?? null,
-                createdBy: data.createdBy ?? null,
-              },
-            })
-          : null;
-
-      try {
-        const wa = new WhatsappService();
-        await wa.enviar(data.para, data.mensagem, data.tipo);
-        if (interacao) {
-          await prisma.interacaoCrm.update({ where: { id: interacao.id }, data: { status: 'ENTREGUE' } });
+        try {
+          const wa = new WhatsappService();
+          await wa.enviar(data.para, data.mensagem, data.tipo);
+          if (interacao) {
+            await prisma.interacaoCrm.update({ where: { id: interacao.id }, data: { status: 'ENTREGUE' } });
+          }
+        } catch (e) {
+          if (interacao) {
+            await prisma.interacaoCrm.update({
+              where: { id: interacao.id },
+              data: { status: 'ERRO', erro: 'Falha ao enviar WhatsApp' },
+            });
+          }
         }
-      } catch (e) {
-        if (interacao) {
-          await prisma.interacaoCrm.update({
-            where: { id: interacao.id },
-            data: { status: 'ERRO', erro: 'Falha ao enviar WhatsApp' },
-          });
-        }
-      }
+      });
     },
     { connection: redis },
   );

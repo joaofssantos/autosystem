@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 
-import { getPrismaClient } from '../../lib/prisma-tenant.js';
 import { resolveSchemaFromHost } from '../../lib/tenant-host.js';
+import { vincularTenantPublico } from '../../middleware/tenant.middleware.js';
 import { portalAuthMiddleware } from './portal.middleware.js';
 import { PortalService } from './portal.service.js';
 import { OsParamsSchema, SolicitarOtpBodySchema, VerificarOtpBodySchema } from './portal.schema.js';
@@ -18,7 +18,7 @@ export async function portalRoutes(app: FastifyInstance) {
   app.post('/portal/auth/solicitar-otp', async (req) => {
     const body = SolicitarOtpBodySchema.parse(req.body);
     const tenantSchema = resolveTenantSchema(req);
-    const prisma = getPrismaClient(tenantSchema);
+    const prisma = await vincularTenantPublico(req, tenantSchema);
     const service = new PortalService(prisma);
     return service.solicitarOtp(body.telefone, tenantSchema);
   });
@@ -26,7 +26,7 @@ export async function portalRoutes(app: FastifyInstance) {
   app.post('/portal/auth/verificar-otp', async (req) => {
     const body = VerificarOtpBodySchema.parse(req.body);
     const tenantSchema = resolveTenantSchema(req);
-    const prisma = getPrismaClient(tenantSchema);
+    const prisma = await vincularTenantPublico(req, tenantSchema);
     const service = new PortalService(prisma);
     return service.verificarOtp(body.telefone, body.otp, tenantSchema);
   });

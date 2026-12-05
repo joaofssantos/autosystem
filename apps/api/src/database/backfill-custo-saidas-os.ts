@@ -8,8 +8,8 @@ import { backfillCustoSaidasOs } from '../modules/estoque/backfill-custo-saidas-
 // só preenche `custo` nulo e nunca altera movimentações que já têm custo.
 //
 // Uso: `npm run db:backfill:custo-saidas-os -w apps/api`
-//      (schema do tenant via DATABASE_SCHEMA ou DEV_TENANT_SCHEMA; padrão `oficina_dev`, com
-//       fallback para `public` pelo search_path — mesmo critério do seed-dev).
+//      (schema do tenant via DATABASE_SCHEMA ou DEV_TENANT_SCHEMA; padrão `oficina_dev`. Sem fallback:
+//       para o `public` do dev local use DEV_TENANT_SCHEMA=public — mesmo critério do seed-dev).
 
 async function main() {
   const schema = process.env.DATABASE_SCHEMA ?? process.env.DEV_TENANT_SCHEMA ?? 'oficina_dev';
