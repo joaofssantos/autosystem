@@ -16,8 +16,14 @@ import { useContas, useFormas, useLancarPagamento } from '../../../hooks/useFina
 import { apiErrorMessage } from '../../../lib/errors.js';
 import { formatBRL, parseValorEntrada, valorParaCampo } from '../../../lib/money.js';
 
-// Mensagem 422 de sobrepagamento: "O pagamento de R$ x passa do saldo da OS (R$ y). Para lançar mesmo assim, envie confirmarExcedente: true."
+// Mensagem 422 de sobrepagamento: "O pagamento de R$ x passa do saldo da OS (R$ y). Para lançar mesmo assim, confirme o excedente."
 const EXCEDENTE = /confirmarExcedente|passa do saldo/i;
+
+// Troca a instrução técnica da API (nome de campo) por uma orientação sobre o botão da tela.
+function mensagemExcedente(msg: string): string {
+  const base = msg.replace(/\s*Para lançar mesmo assim[^.]*(?:\.|$)/i, '').trim();
+  return `${base} Para lançar mesmo assim, use "Confirmar excedente e lançar".`;
+}
 
 export function LancarPagamentoDialog(props: { open: boolean; osId: string; saldoALancar: string; onClose: () => void }) {
   const lancar = useLancarPagamento();
@@ -39,7 +45,8 @@ export function LancarPagamentoDialog(props: { open: boolean; osId: string; sald
   useEffect(() => {
     if (props.open) {
       setFormaId('');
-      setValor(valorParaCampo(props.saldoALancar));
+      // Saldo zerado: campo vazio (sem erro vermelho de "valor inválido" ao abrir).
+      setValor(Number(props.saldoALancar) > 0 ? valorParaCampo(props.saldoALancar) : '');
       setParcelas('1');
       setData('');
       setContaId('');
@@ -75,8 +82,9 @@ export function LancarPagamentoDialog(props: { open: boolean; osId: string; sald
       props.onClose();
     } catch (e) {
       const msg = apiErrorMessage(e, 'Erro ao lançar o pagamento.');
-      setErro(msg);
-      setPedeExcedente(EXCEDENTE.test(msg));
+      const excedente = EXCEDENTE.test(msg);
+      setErro(excedente ? mensagemExcedente(msg) : msg);
+      setPedeExcedente(excedente);
     }
   };
 

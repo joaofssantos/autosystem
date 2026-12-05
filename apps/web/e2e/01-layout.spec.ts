@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { SHOTS } from './helpers/shots';
 import { loginMock } from './helpers/auth';
 
 test.describe('Layout e Navegação', () => {
@@ -62,7 +63,7 @@ test.describe('Layout e Navegação', () => {
   test('sidebar colapsa em tela pequena', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto('/');
-    await page.screenshot({ path: 'e2e/screenshots/sidebar-mobile.png', fullPage: true });
+    await page.screenshot({ path: `${SHOTS}/sidebar-mobile.png`, fullPage: true });
   });
 });
 

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { SHOTS } from './helpers/shots';
 import { loginMock } from './helpers/auth';
 
 test.describe('Clientes', () => {
@@ -64,7 +65,7 @@ test.describe('Clientes', () => {
 
     await searchInput.fill('Maria');
     await page.waitForTimeout(500);
-    await page.screenshot({ path: 'e2e/screenshots/clientes-busca.png', fullPage: true });
+    await page.screenshot({ path: `${SHOTS}/clientes-busca.png`, fullPage: true });
   });
 
   test('exibe estado vazio quando não há clientes', async ({ page }) => {
@@ -84,7 +85,7 @@ test.describe('Clientes', () => {
     await page.goto('/clientes');
     await page.waitForSelector('.MuiDataGrid-row');
     await page.locator('.MuiDataGrid-row').first().click();
-    await page.screenshot({ path: 'e2e/screenshots/cliente-detalhe.png', fullPage: true });
+    await page.screenshot({ path: `${SHOTS}/cliente-detalhe.png`, fullPage: true });
   });
 
   test('confirma antes de excluir cliente', async ({ page }) => {

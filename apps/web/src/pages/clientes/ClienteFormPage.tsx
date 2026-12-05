@@ -17,7 +17,7 @@ import {
 } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { DatePicker } from '@mui/x-date-pickers';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { useNavigate, useParams } from 'react-router-dom';
 
@@ -64,6 +64,9 @@ export function ClienteFormPage() {
     },
   });
 
+  // Controlado: `defaultExpanded` só vale na montagem, antes do reset com os dados do cliente.
+  const [financeiroAberto, setFinanceiroAberto] = useState(false);
+
   const busy = criar.isPending || atualizar.isPending;
 
   // O reset precisa rodar em efeito: fazê-lo durante o render (com `watch` na tela) gera loop de re-render.
@@ -73,6 +76,7 @@ export function ClienteFormPage() {
     if (!isEdit || !dadosCliente || resetFeitoPara.current === dadosCliente.id) return;
     resetFeitoPara.current = dadosCliente.id; // não sobrescreve a edição em refetch (ex.: foco da janela)
     const c = dadosCliente as any;
+    if (c.bloqueioInadimplencia) setFinanceiroAberto(true);
     form.reset({
       tipo: c.tipo,
       nome: c.nome ?? '',
@@ -179,7 +183,7 @@ export function ClienteFormPage() {
           </AccordionDetails>
         </Accordion>
 
-        <Accordion defaultExpanded={Boolean(form.watch('bloqueioInadimplencia'))} data-testid="cliente-financeiro">
+        <Accordion expanded={financeiroAberto} onChange={(_, aberto) => setFinanceiroAberto(aberto)} data-testid="cliente-financeiro">
           <AccordionSummary expandIcon={<ExpandMoreIcon />}>Financeiro</AccordionSummary>
           <AccordionDetails>
             <Stack spacing={2}>

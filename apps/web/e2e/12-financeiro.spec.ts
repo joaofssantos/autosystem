@@ -8,7 +8,7 @@ import { loginMock } from './helpers/auth';
 
 const API = process.env.E2E_API_URL ?? 'http://localhost:3333';
 const headers = { Authorization: 'Bearer dev-token' };
-const SHOTS = process.env.E2E_SHOTS_DIR ?? 'e2e/screenshots';
+import { SHOTS } from './helpers/shots';
 
 const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }).replace(/ /g, ' ');
 const norm = (s: string | null) => (s ?? '').replace(/ /g, ' ').trim();
@@ -137,6 +137,8 @@ test.describe('Financeiro', () => {
     const erro = page.getByTestId('lancar-pagamento-erro');
     await expect(erro).toContainText('passa do saldo da OS');
     await expect(erro).toContainText(norm(brl(100)));
+    await expect(erro).not.toContainText('confirmarExcedente'); // sem nome de campo da API
+    await expect(erro).toContainText('Confirmar excedente e lançar');
     await shot(page, 'financeiro-excedente');
 
     await page.getByTestId('pagamento-confirmar-excedente').click();
@@ -178,6 +180,13 @@ test.describe('Financeiro', () => {
     await page.waitForURL(new RegExp(`/clientes/${cliente.id}$`));
     await expect(page.getByTestId('cliente-bloqueio-chip')).toContainText(norm(brl(100)));
 
+    // Cliente já bloqueado: o acordeão Financeiro abre sozinho ao carregar a edição, sem warning do MUI.
+    const avisos: string[] = [];
+    page.on('console', (m) => (m.type() === 'warning' || m.type() === 'error') && avisos.push(m.text()));
+    await page.goto(`/clientes/${cliente.id}/editar`);
+    await expect(page.getByTestId('cliente-bloqueio')).toBeVisible();
+    expect(avisos.filter((t) => /uncontrolled|controlled/i.test(t))).toEqual([]);
+
     // Inadimplentes (CRM): valor em atraso e link para o cliente.
     await page.goto('/crm/inadimplentes');
     const linha = page.getByTestId('inadimplente-row').filter({ hasText: cliente.nome });
@@ -193,9 +202,12 @@ test.describe('Financeiro', () => {
     await page.getByRole('button', { name: 'Próximo' }).click();
     await page.locator('.MuiCardActionArea-root').first().click();
     await page.getByRole('button', { name: 'Próximo' }).click();
+    const errosPagina: Error[] = [];
+    page.on('pageerror', (e) => errosPagina.push(e));
     await page.getByRole('button', { name: 'Criar OS' }).click();
     await expect(page.getByTestId('os-criar-erro')).toContainText('inadimplente');
     await expect(page.getByTestId('os-criar-erro')).toContainText(brl(500));
+    expect(errosPagina).toEqual([]); // o 422 é tratado, sem erro não tratado na página
     await shot(page, 'financeiro-os-bloqueada');
   });
 
@@ -203,7 +215,7 @@ test.describe('Financeiro', () => {
     const sufixo = Date.now();
     await page.goto('/configuracoes');
     await page.getByTestId('tab-financeiro').click();
-    await expect(page.getByTestId('forma-row').filter({ hasText: 'Crédito' })).toBeVisible();
+    await expect(page.getByTestId('forma-row').filter({ hasText: 'Cartão de Crédito' })).toBeVisible();
     await expect(page.getByTestId('conta-row').filter({ hasText: 'Caixa' })).toBeVisible();
 
     await page.getByTestId('forma-nova').click();
