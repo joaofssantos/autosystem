@@ -23,7 +23,7 @@ export async function buildApp() {
     origin: env.CORS_ORIGIN.split(',').map((s) => s.trim()),
     credentials: true,
   });
-  await app.register(rateLimit, { max: Number(process.env.RATE_LIMIT_MAX ?? 300), timeWindow: '1 minute' });
+  await app.register(rateLimit, { max: env.RATE_LIMIT_MAX, timeWindow: '1 minute' });
   await app.register(multipart, { limits: { fileSize: 20 * 1024 * 1024 } });
 
   await app.register(healthRoutes, { prefix: '/api' });
