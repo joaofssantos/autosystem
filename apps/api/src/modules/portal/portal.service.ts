@@ -1,6 +1,7 @@
+import { randomInt } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
 
-import { BusinessRuleError, NotFoundError } from '../../lib/errors.js';
+import { BusinessRuleError, NotFoundError, TooManyRequestsError } from '../../lib/errors.js';
 import { env } from '../../lib/env.js';
 import { redis } from '../../lib/redis.js';
 import { signJwt } from './portal.jwt.js';
@@ -9,6 +10,7 @@ import { NotificacaoService, buscarUsuariosPorRoles } from '../notificacoes/noti
 
 // Com 6 dígitos e sem limite de tentativas o código seria adivinhável: 5 tentativas por telefone
 // (por oficina) a cada 10 minutos. Pedir outro código não zera o contador; acertar zera.
+// O contador vive no Redis, então o login do portal depende dele (sem Redis não há como limitar).
 const OTP_MAX_TENTATIVAS = 5;
 const OTP_JANELA_S = 10 * 60;
 
@@ -17,7 +19,7 @@ function normalizePhone(input: string): string {
 }
 
 function generateOtp(): string {
-  return String(Math.floor(100000 + Math.random() * 900000));
+  return String(randomInt(100000, 1000000));
 }
 
 export class PortalService {
@@ -48,9 +50,13 @@ export class PortalService {
     const tel = normalizePhone(telefone);
 
     const chave = `portal:otp-tentativas:${tenantSchema}:${tel}`;
-    const tentativas = await redis.incr(chave);
-    if (tentativas === 1) await redis.expire(chave, OTP_JANELA_S);
-    if (tentativas > OTP_MAX_TENTATIVAS) throw new BusinessRuleError('OTP inválido ou expirado');
+    // MULTI: o contador nunca fica sem TTL (um bloqueio sem expiração seria permanente).
+    const resultado = await redis.multi().set(chave, 0, 'EX', OTP_JANELA_S, 'NX').incr(chave).exec();
+    const [erro, tentativas] = resultado?.[1] ?? [new Error('Redis não executou a transação'), 0];
+    if (erro) throw erro;
+    if (Number(tentativas) > OTP_MAX_TENTATIVAS) {
+      throw new TooManyRequestsError('Muitas tentativas, aguarde alguns minutos');
+    }
 
     const record = await this.prisma.portalOtp.findFirst({
       where: { telefone: tel, otp, usado: false, expiresAt: { gt: new Date() } },

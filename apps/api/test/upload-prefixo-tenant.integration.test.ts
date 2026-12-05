@@ -42,6 +42,11 @@ describe('chaves de armazenamento do checklist', () => {
     expect(data.presignedUrl).toContain('checklists/public/uploads/');
   });
 
+  it('nome terminado em ponto não gera extensão vazia', async () => {
+    const data = await api.call('/api/v1/checklist/upload-url', { filename: 'abc.', contentType: 'image/png' });
+    expect(data.fileUrl).toMatch(/\.jpg$/);
+  });
+
   it('assinatura sob checklists/<tenant>/', async () => {
     const { osId } = await api.criarOsVazia();
     const tpl = await api.call('/api/v1/checklist/templates', { nome: `Tpl ${Date.now()}`, tipo: 'ENTRADA' });

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 
 import { json, makeApi, sufixo } from './helpers/api.js';
@@ -65,9 +65,30 @@ describe('login do portal por OTP', () => {
     const errado = otp === '000000' ? '111111' : '000000';
 
     for (let i = 0; i < 5; i++) expect((await verificar(telefone, errado)).statusCode).toBe(422);
-    expect((await verificar(telefone, otp)).statusCode).toBe(422);
+    const bloqueado = await verificar(telefone, otp);
+    expect(bloqueado.statusCode).toBe(429);
+    expect(json(bloqueado).error.message).toBe('Muitas tentativas, aguarde alguns minutos');
     // Pedir outro código não zera o contador.
     const novo = await pedirCodigo(telefone);
-    expect((await verificar(telefone, novo)).statusCode).toBe(422);
+    expect((await verificar(telefone, novo)).statusCode).toBe(429);
+    // O bloqueio sempre expira.
+    const { redis } = await import('../src/lib/redis.js');
+    const ttl = await redis.ttl(`portal:otp-tentativas:public:${telefone}`);
+    expect(ttl).toBeGreaterThan(0);
+    expect(ttl).toBeLessThanOrEqual(600);
+  });
+
+  it('contador sem TTL (INCR e EXPIRE separados) não é possível: a primeira tentativa já nasce com TTL numa transação', async () => {
+    const { redis } = await import('../src/lib/redis.js');
+    const telefone = telefoneUnico();
+    const chave = `portal:otp-tentativas:public:${telefone}`;
+    // Simula o EXPIRE que não chegou (queda entre os dois comandos): o EXPIRE avulso falha.
+    const espiao = vi.spyOn(redis, 'expire').mockRejectedValue(new Error('conexão caiu'));
+    try {
+      expect((await verificar(telefone, '000000')).statusCode).toBe(422);
+      expect(await redis.ttl(chave)).toBeGreaterThan(0);
+    } finally {
+      espiao.mockRestore();
+    }
   });
 });

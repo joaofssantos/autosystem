@@ -42,7 +42,14 @@ declare module 'fastify' {
 async function verifyClerkToken(token: string): Promise<JwtPayload> {
   const { CLERK_JWT_KEY: jwtKey, CLERK_SECRET_KEY: secretKey } = env;
   if (!jwtKey && !secretKey) throw new Error('CLERK_JWT_KEY/CLERK_SECRET_KEY não configurados');
-  return (await verifyToken(token, { jwtKey, secretKey })) as unknown as JwtPayload;
+  const authorizedParties = env.CLERK_AUTHORIZED_PARTIES?.split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return (await verifyToken(token, {
+    jwtKey,
+    secretKey,
+    ...(authorizedParties?.length ? { authorizedParties } : {}),
+  })) as unknown as JwtPayload;
 }
 
 export async function authMiddleware(req: FastifyRequest, reply: FastifyReply) {

@@ -25,6 +25,15 @@ export class ConflictError extends Error {
   }
 }
 
+export class TooManyRequestsError extends Error {
+  readonly code = 'TOO_MANY_REQUESTS';
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'TooManyRequestsError';
+  }
+}
+
 export class ForbiddenError extends Error {
   readonly code = 'FORBIDDEN';
 

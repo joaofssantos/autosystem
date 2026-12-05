@@ -290,7 +290,7 @@ export class ChecklistService {
 
   async gerarUploadUrl(data: UploadUrlBody, tenantSchema: string) {
     const safeFilename = data.filename.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const ext = safeFilename.split('.').pop()?.toLowerCase() ?? 'jpg';
+    const ext = safeFilename.split('.').pop()?.toLowerCase() || 'jpg';
     const key = randomKey(`checklists/${tenantSchema}/uploads`, ext);
     return { data: await gerarPresignedUrl(key, data.contentType) };
   }

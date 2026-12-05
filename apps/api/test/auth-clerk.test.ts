@@ -9,6 +9,7 @@ const par = () => generateKeyPairSync('rsa', { modulusLength: 2048 });
 const chave = par();
 process.env.CLERK_JWT_KEY = chave.publicKey.export({ type: 'spki', format: 'pem' }).toString();
 delete process.env.CLERK_SECRET_KEY;
+process.env.CLERK_AUTHORIZED_PARTIES = 'https://app.oficina.test, https://outra.oficina.test';
 
 const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
 
@@ -60,5 +61,10 @@ describe('authMiddleware com token do Clerk', () => {
       const res = await eu(t);
       expect(res.statusCode, res.payload).toBe(401);
     }
+  });
+
+  it('CLERK_AUTHORIZED_PARTIES: só aceita azp da lista', async () => {
+    expect((await eu(token({ azp: 'https://outra.oficina.test' }))).statusCode).toBe(200);
+    expect((await eu(token({ azp: 'https://intruso.test' }))).statusCode).toBe(401);
   });
 });
