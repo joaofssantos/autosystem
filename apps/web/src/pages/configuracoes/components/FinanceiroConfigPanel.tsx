@@ -31,6 +31,7 @@ import {
   type FormaPagamentoInput,
 } from '@oficina/shared';
 
+import { CategoriasSection } from './CategoriasSection.js';
 import { ConfirmDialog } from '../../../components/ConfirmDialog.js';
 import {
   useAtualizarConta,
@@ -493,6 +494,7 @@ export function FinanceiroConfigPanel() {
       {canLerConfig ? <FaturamentoSection /> : null}
       <FormasSection contas={contas} canConfig={canConfig} />
       <ContasSection contas={contas} canConfig={canConfig} error={contasQ.error} />
+      <CategoriasSection canConfig={canConfig} />
     </Stack>
   );
 }

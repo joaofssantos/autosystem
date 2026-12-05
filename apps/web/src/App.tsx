@@ -12,6 +12,7 @@ import {
   Badge as FuncionariosIcon,
   LocalShipping as FornecedoresIcon,
   RequestQuote as ContasReceberIcon,
+  Payments as ContasPagarIcon,
 } from '@mui/icons-material';
 import {
   AppBar,
@@ -73,13 +74,14 @@ function AppLayout() {
     { label: 'Serviços', to: '/servicos', icon: <ServicosIcon fontSize="small" /> },
     { label: 'Ordens de Serviço', to: '/os', icon: <OsIcon fontSize="small" /> },
     { label: 'Contas a receber', to: '/financeiro/contas-receber', icon: <ContasReceberIcon fontSize="small" /> },
+    { label: 'Contas a pagar', to: '/financeiro/contas-pagar', icon: <ContasPagarIcon fontSize="small" /> },
     { label: 'Pesquisa Técnica', to: '/pesquisa', icon: <PesquisaIcon fontSize="small" /> },
     { label: 'CRM', to: '/crm', icon: <CrmIcon fontSize="small" /> },
     { label: 'Relatórios', to: '/relatorios', icon: <RelatoriosIcon fontSize="small" /> },
     { label: 'Configurações', to: '/configuracoes', icon: <SettingsIcon fontSize="small" /> },
   ];
 
-  const navItems = canFinanceiro ? baseNavItems : baseNavItems.filter((i) => i.to !== '/financeiro/contas-receber');
+  const navItems = canFinanceiro ? baseNavItems : baseNavItems.filter((i) => !i.to.startsWith('/financeiro/'));
 
   const drawer = (
     <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
