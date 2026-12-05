@@ -149,6 +149,32 @@ export async function osRoutes(app: FastifyInstance) {
     },
   );
 
+  // Faturamento muda a data de reconhecimento da receita → invalida dashboard e relatórios.
+  const invalidarReceita = (tenantSchema: string) =>
+    Promise.all([invalidateDashboardCache(tenantSchema), invalidateRelatorioCache(tenantSchema)]);
+
+  app.post(
+    '/os/:id/faturar',
+    { preHandler: [authMiddleware, tenantMiddleware, requirePermission('financeiro:write')] },
+    async (req) => {
+      const params = IdParamsSchema.parse(req.params);
+      const res = await new OsService(req.prisma!).faturar(params.id, req.user!.id);
+      await invalidarReceita(req.tenantSchema!);
+      return res;
+    },
+  );
+
+  app.post(
+    '/os/:id/estornar-faturamento',
+    { preHandler: [authMiddleware, tenantMiddleware, requirePermission('financeiro:estornar')] },
+    async (req) => {
+      const params = IdParamsSchema.parse(req.params);
+      const res = await new OsService(req.prisma!).estornarFaturamento(params.id, req.user!.id);
+      await invalidarReceita(req.tenantSchema!);
+      return res;
+    },
+  );
+
   app.post(
     '/os/:id/alocar-vaga',
     { preHandler: [authMiddleware, tenantMiddleware, requirePermission('os:write')] },

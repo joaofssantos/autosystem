@@ -44,8 +44,9 @@ export class RelatoriosService {
         FROM funcionarios f
         LEFT JOIN os_itens i ON i.funcionario_id = f.id
         LEFT JOIN ordens_servico os ON os.id = i.ordem_servico_id
-          AND os.status = 'ENTREGUE'
-          AND os.entregue_em BETWEEN ${de} AND ${ate}
+          AND (os.status = 'ENTREGUE' OR os.faturada_em IS NOT NULL)
+          AND os.status <> 'CANCELADA'
+          AND COALESCE(os.faturada_em, os.entregue_em) BETWEEN ${de} AND ${ate}
           AND os.deleted_at IS NULL
         LEFT JOIN comissoes c ON c.funcionario_id = f.id
           AND c.created_at BETWEEN ${de} AND ${ate}
@@ -105,8 +106,10 @@ export class RelatoriosService {
           COALESCE(SUM(desconto * (total_pecas + total_mao_obra)), 0) AS descontos,
           COUNT(*) AS os_count
         FROM ordens_servico
-        WHERE status = 'ENTREGUE'
-          AND entregue_em BETWEEN ${de} AND ${ate}
+        -- Receita reconhecida no faturamento; sem faturar, na entrega (uma vez só por OS).
+        WHERE (status = 'ENTREGUE' OR faturada_em IS NOT NULL)
+          AND status <> 'CANCELADA'
+          AND COALESCE(faturada_em, entregue_em) BETWEEN ${de} AND ${ate}
           AND deleted_at IS NULL
       ),
       custo_pecas AS (
@@ -141,7 +144,7 @@ export class RelatoriosService {
         custoMercadorias: r.custo_mercadorias.toNumber(),
         osConcluidas: osCount,
         ticketMedio,
-        // Novo (financeiro mínimo): regime de caixa. Os campos acima seguem por OS entregue (competência).
+        // Novo (financeiro mínimo): regime de caixa. Os campos acima seguem por competência (faturamento, ou entrega se não faturada).
         recebidoNoPeriodo: r.recebido.toNumber(),
       },
     };
@@ -170,8 +173,10 @@ export class RelatoriosService {
           -- desconto é fração 0–1 aplicada sobre (peças + mão de obra) — ver OsService.recalcularTotais
           COALESCE(SUM(desconto * (total_pecas + total_mao_obra)), 0) AS descontos_concedidos
         FROM ordens_servico
-        WHERE status = 'ENTREGUE'
-          AND entregue_em BETWEEN ${de} AND ${ate}
+        -- Receita reconhecida no faturamento; sem faturar, na entrega (uma vez só por OS).
+        WHERE (status = 'ENTREGUE' OR faturada_em IS NOT NULL)
+          AND status <> 'CANCELADA'
+          AND COALESCE(faturada_em, entregue_em) BETWEEN ${de} AND ${ate}
           AND deleted_at IS NULL
       ),
       custo_pecas AS (
@@ -292,12 +297,13 @@ export class RelatoriosService {
           c.id,
           c.nome,
           os.id as os_id,
-          os.entregue_em as entregue_em,
+          COALESCE(os.entregue_em, os.faturada_em) as entregue_em,
           os.total as total
         FROM clientes c
         LEFT JOIN ordens_servico os ON os.cliente_id = c.id
-          AND os.status = 'ENTREGUE'
-          AND os.entregue_em BETWEEN ${de} AND ${ate}
+          AND (os.status = 'ENTREGUE' OR os.faturada_em IS NOT NULL)
+          AND os.status <> 'CANCELADA'
+          AND COALESCE(os.faturada_em, os.entregue_em) BETWEEN ${de} AND ${ate}
           AND os.deleted_at IS NULL
         WHERE c.deleted_at IS NULL
       )
