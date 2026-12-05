@@ -31,6 +31,8 @@ export const EnvSchema = z.object({
 
   CLERK_SECRET_KEY: z.string().optional(),
   CLERK_PUBLISHABLE_KEY: z.string().optional(),
+  // Chave pública PEM do Clerk: verifica o token sem rede (alternativa à CLERK_SECRET_KEY).
+  CLERK_JWT_KEY: z.string().optional(),
 
   R2_ENDPOINT: z.string().optional(),
   R2_ACCESS_KEY: z.string().optional(),
