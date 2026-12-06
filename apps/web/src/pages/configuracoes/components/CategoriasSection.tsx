@@ -28,6 +28,7 @@ import {
   useCategorias,
   useCriarCategoria,
   useDefinirCategoriaComissao,
+  useDefinirCategoriaMarca,
   useRemoverCategoria,
 } from '../../../hooks/usePagar.js';
 import { apiErrorMessage } from '../../../lib/errors.js';
@@ -126,6 +127,7 @@ export function CategoriasSection(props: { canConfig: boolean }) {
   const atualizar = useAtualizarCategoria();
   const remover = useRemoverCategoria();
   const definirComissao = useDefinirCategoriaComissao();
+  const definirMarca = useDefinirCategoriaMarca();
   const ehDono = useCan('config:write'); // só o dono escolhe a categoria "de comissões"
   const [edit, setEdit] = useState<{ categoria: CategoriaFinanceiraDTO | null } | null>(null);
   const [del, setDel] = useState<CategoriaFinanceiraDTO | null>(null);
@@ -155,7 +157,7 @@ export function CategoriasSection(props: { canConfig: boolean }) {
       </Stack>
       {q.isError ? <Alert severity="error">{apiErrorMessage(q.error, 'Erro ao carregar categorias.')}</Alert> : null}
       {erro ? <Alert severity="error" onClose={() => setErro(null)} sx={{ mb: 1 }}>{erro}</Alert> : null}
-      <Box sx={{ overflowX: 'auto' }}>
+      <Box sx={{ overflowX: 'auto' }} data-testid="categorias-scroll">
         <Table size="small">
           <TableHead>
             <TableRow>
@@ -182,18 +184,44 @@ export function CategoriasSection(props: { canConfig: boolean }) {
                 <TableCell>
                   {c.ativa ? <Chip size="small" color="success" label="Ativa" /> : <Chip size="small" label="Inativa" />}
                   {c.comissao ? <Chip size="small" color="info" label="Comissões" sx={{ ml: 0.5 }} data-testid="categoria-comissao-chip" /> : null}
+                  {c.chaveSistema === 'FORNECEDOR_PECAS' ? <Chip size="small" color="info" label="Compra de peças" sx={{ ml: 0.5 }} data-testid="categoria-fornecedor-chip" /> : null}
+                  {c.chaveSistema === 'IMPOSTOS' ? <Chip size="small" color="info" label="Impostos" sx={{ ml: 0.5 }} data-testid="categoria-impostos-chip" /> : null}
                 </TableCell>
                 {props.canConfig ? (
-                  <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                    {ehDono && c.tipo === 'DESPESA' ? (
+                  <TableCell align="right" sx={{ minWidth: 220 }}>
+                    <Stack direction="row" flexWrap="wrap" justifyContent="flex-end" alignItems="center" useFlexGap spacing={0.5}>
+                    {/* Marca é uma só por categoria: com uma marca, só o botão de desmarcar dela; rótulos curtos (o chip ao lado diz qual). */}
+                    {ehDono && c.tipo === 'DESPESA' && (!c.chaveSistema || c.chaveSistema === 'COMISSAO_FUNCIONARIO') ? (
                       <Button
                         size="small"
+                        aria-label={c.comissao ? 'Desmarcar comissões' : 'Marcar como comissões'}
+                        title={c.comissao ? 'Desmarcar comissões' : 'Marcar como categoria de comissões'}
                         onClick={() => tentar(() => definirComissao.mutateAsync({ id: c.id, comissao: !c.comissao }), 'Erro ao definir a categoria de comissões.')}
                         data-testid="categoria-comissao"
                       >
-                        {c.comissao ? 'Desmarcar comissões' : 'Marcar como comissões'}
+                        {c.comissao ? 'Desmarcar' : 'Comissões'}
                       </Button>
                     ) : null}
+                    {ehDono && c.tipo === 'DESPESA'
+                      ? (['FORNECEDOR_PECAS', 'IMPOSTOS'] as const)
+                          .filter((chave) => !c.chaveSistema || c.chaveSistema === chave)
+                          .map((chave) => {
+                            const nome = chave === 'FORNECEDOR_PECAS' ? 'compra de peças' : 'impostos';
+                            const marcada = c.chaveSistema === chave;
+                            return (
+                              <Button
+                                key={chave}
+                                size="small"
+                                aria-label={`${marcada ? 'Desmarcar' : 'Marcar como'} ${nome}`}
+                                title={`${marcada ? 'Desmarcar' : 'Marcar como'} ${nome}`}
+                                onClick={() => tentar(() => definirMarca.mutateAsync({ id: c.id, chave, marcada: !marcada }), 'Erro ao alterar a marcação da categoria.')}
+                                data-testid={`categoria-marca-${chave}`}
+                              >
+                                {marcada ? 'Desmarcar' : chave === 'FORNECEDOR_PECAS' ? 'Peças' : 'Impostos'}
+                              </Button>
+                            );
+                          })
+                      : null}
                     <Button size="small" onClick={() => tentar(() => atualizar.mutateAsync({ id: c.id, data: { ativa: !c.ativa } }), 'Erro ao alterar a categoria.')} data-testid="categoria-ativar">
                       {c.ativa ? 'Inativar' : 'Ativar'}
                     </Button>
@@ -203,6 +231,7 @@ export function CategoriasSection(props: { canConfig: boolean }) {
                     <IconButton size="small" aria-label={`Excluir ${c.titulo}`} onClick={() => setDel(c)} data-testid="categoria-remover">
                       <Delete fontSize="small" />
                     </IconButton>
+                    </Stack>
                   </TableCell>
                 ) : null}
               </TableRow>

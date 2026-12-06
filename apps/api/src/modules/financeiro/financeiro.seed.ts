@@ -29,6 +29,16 @@ const FORMAS: FormaPadrao[] = [
 
 /** Marcação estável da categoria cujas contas pagas não entram no CF dos indicadores (a comissão entra pela data de geração). */
 export const CHAVE_COMISSAO = 'COMISSAO_FUNCIONARIO';
+/** Compra de peças: no DRE em competência fica fora do CSMV porque o CMV já cobre a peça vendida (K1, W2-6). */
+export const CHAVE_FORNECEDOR_PECAS = 'FORNECEDOR_PECAS';
+/** Imposto pago: no DRE em competência fica fora das despesas quando há alíquota (o estimado cobre) (K1, W2-6). */
+export const CHAVE_IMPOSTOS = 'IMPOSTOS';
+
+const CHAVE_PADRAO: Record<string, string> = {
+  'Comissão funcionário': CHAVE_COMISSAO,
+  Fornecedor: CHAVE_FORNECEDOR_PECAS,
+  Impostos: CHAVE_IMPOSTOS,
+};
 
 const CATEGORIAS = [
   { titulo: 'Custo fixo', cor: '#1565c0', natureza: 'FIXA', tipoGasto: 'CUSTO' },
@@ -73,7 +83,7 @@ export async function seedFinanceiroPadrao(prisma: PrismaClient, createdBy = 'se
     criadas += 1;
   }
 
-  // Só um tenant NOVO (nenhuma categoria, nem excluída) recebe a marcação de comissões. Em tenant existente o
+  // Só um tenant NOVO (nenhuma categoria, nem excluída) recebe as marcações de sistema (comissões, fornecedor e impostos). Em tenant existente o
   // seed nunca cria nem altera a marcação: a escolha do dono (renomear, trocar, desmarcar) é preservada.
   const tenantNovo = (await prisma.categoriaFinanceira.count()) === 0;
   for (const c of CATEGORIAS) {
@@ -82,11 +92,13 @@ export async function seedFinanceiroPadrao(prisma: PrismaClient, createdBy = 'se
       where: { titulo: { equals: c.titulo, mode: 'insensitive' } },
     });
     if (existente) continue;
-    const marcar = tenantNovo && c.titulo === 'Comissão funcionário';
+    const chave = tenantNovo ? CHAVE_PADRAO[c.titulo] : undefined;
     // Grupo do DRE (W2-7): mesma regra conservadora do backfill (variável ou de custo → operacional); a administrativa é óbvia.
+    // Fornecedor e Impostos (K1) também nascem OPERACIONAL, como no legado: em competência a marca já os exclui pela chave,
+    // e no caixa eles entram como custo (sem grupo cairiam em "Sem classificação" e gerariam aviso já no tenant novo).
     const grupoDre = c.natureza === 'VARIAVEL' || c.tipoGasto === 'CUSTO' ? 'OPERACIONAL' : c.titulo === 'Despesa administrativa' ? 'ADMINISTRATIVA' : null;
     await prisma.categoriaFinanceira.create({
-      data: { ...c, tipo: 'DESPESA', grupoDre, createdBy, ...(marcar ? { chaveSistema: CHAVE_COMISSAO } : {}) },
+      data: { ...c, tipo: 'DESPESA', grupoDre, createdBy, ...(chave ? { chaveSistema: chave } : {}) },
     });
   }
 

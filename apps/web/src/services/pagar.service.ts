@@ -31,6 +31,9 @@ export async function atualizarCategoria(id: string, body: AtualizarCategoriaFin
 export async function definirCategoriaComissao(id: string, comissao: boolean) {
   return (await api.put<ApiMutationResponse<CategoriaFinanceiraDTO>>(`${base}/categorias/${id}/comissao`, { comissao })).data;
 }
+export async function definirCategoriaMarca(id: string, chave: 'FORNECEDOR_PECAS' | 'IMPOSTOS', marcada: boolean) {
+  return (await api.put<ApiMutationResponse<CategoriaFinanceiraDTO>>(`${base}/categorias/${id}/marca`, { chave, marcada })).data;
+}
 export async function removerCategoria(id: string) {
   return (await api.delete<ApiMutationResponse<{ id: string }>>(`${base}/categorias/${id}`)).data;
 }

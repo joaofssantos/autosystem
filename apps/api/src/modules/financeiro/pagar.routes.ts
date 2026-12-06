@@ -8,6 +8,7 @@ import {
   EditarTituloPagarSchema,
   LancarDespesaSchema,
   ListarTitulosPagarQuerySchema,
+  MarcaCategoriaSchema,
   VisaoFinanceiraQuerySchema,
 } from '@oficina/shared';
 
@@ -52,6 +53,12 @@ export async function pagarRoutes(app: FastifyInstance) {
       req.user!.id,
     ),
   );
+
+  // K1 (W2-6): marcações de sistema (fornecedor de peças, impostos e comissões). Só o dono.
+  app.put('/financeiro/categorias/:id/marca', pre('config:write'), async (req) => {
+    const body = MarcaCategoriaSchema.parse(req.body);
+    return new CategoriasService(req.prisma!).definirMarca(idDe(req.params), body.chave, body.marcada, req.user!.id);
+  });
 
   app.delete('/financeiro/categorias/:id', pre('financeiro:config'), async (req) =>
     new CategoriasService(req.prisma!).remover(idDe(req.params), req.user!.id),

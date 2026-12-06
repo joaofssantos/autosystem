@@ -9,8 +9,8 @@ import {
 } from '@oficina/shared';
 
 import { ValidationError } from '../../lib/errors.js';
-import { centavos, dec, deDate, fmt, FUSO_OFICINA, hoje as hojeSP } from '../financeiro/financeiro.money.js';
-import { CHAVE_COMISSAO } from '../financeiro/financeiro.seed.js';
+import { brl, centavos, dec, deDate, fmt, FUSO_OFICINA, hoje as hojeSP } from '../financeiro/financeiro.money.js';
+import { CHAVE_COMISSAO, CHAVE_FORNECEDOR_PECAS, CHAVE_IMPOSTOS } from '../financeiro/financeiro.seed.js';
 import { recebidoNoPeriodo } from '../financeiro/visao.service.js';
 
 // DRE por categoria (W2-7, j-20261206-u2). Mês civil em America/Sao_Paulo; agregações no SQL e Decimal até a resposta.
@@ -92,11 +92,42 @@ export class DreService {
             ['rb.vendas', 'Vendas de balcão', vendas],
           ];
           rb = soma(rbLinhas.map((l) => l[2]));
-          baseServicos = r.osMaoObra;
-          basePecas = r.osPecas.add(r.vendasBruto);
+          // K2 (W2-6): o imposto sai da base JÁ arredondada de cada linha exibida (como no caixa), então
+          // "linha × alíquota" bate com o imposto mostrado ao centavo.
+          baseServicos = osMo;
+          basePecas = osPecas.add(vendas);
           dedExtra = [['ded.descontos', 'Descontos concedidos', centavos(r.descontos)]];
           cs = centavos(await this.comissoesGeradas(tx, ini, fim));
           mv = centavos(await this.cmv(tx, ini, fim));
+          // K1 (W2-6): compra de peça (FORNECEDOR_PECAS) fica fora — o CMV já cobre. Imposto pago (IMPOSTOS) fica fora
+          // quando há alíquota (o estimado cobre); sem alíquota entra nas deduções como imposto real.
+          const compras = await this.somaCompetenciaPorChave(tx, CHAVE_FORNECEDOR_PECAS, dia0, dia1);
+          if (compras.gt(0)) {
+            avisos.push({
+              codigo: 'FORNECEDOR_PECAS_FORA',
+              mensagem: `${brl(compras)} em contas da categoria de compra de peças ficam fora do custo: o CMV já cobre as peças vendidas.`,
+            });
+          }
+          const impostosPagos = await this.somaCompetenciaPorChave(tx, CHAVE_IMPOSTOS, dia0, dia1);
+          // Conservador (nunca superestimar o lucro): o pago só sai quando AS DUAS alíquotas cobrem o imposto estimado.
+          const umaSo = (aliqServ === null) !== (aliqPecas === null);
+          if (umaSo) {
+            avisos.push({
+              codigo: 'ALIQUOTA_UMA_SO',
+              mensagem: 'Configure as duas alíquotas: com apenas uma, o imposto pago entra junto com o estimado e pode estar contado em dobro.',
+              link: '/configuracoes?aba=operacional',
+            });
+          }
+          if (impostosPagos.gt(0)) {
+            if (aliqServ !== null && aliqPecas !== null) {
+              avisos.push({
+                codigo: 'IMPOSTOS_FORA',
+                mensagem: `${brl(impostosPagos)} em contas da categoria de impostos ficam fora das despesas: o imposto estimado pela alíquota já cobre.`,
+              });
+            } else {
+              dedExtra.push(['ded.imposto_pago', 'Impostos pagos (contas a pagar)', centavos(impostosPagos)]);
+            }
+          }
           const fora = await this.contasComissaoCompetencia(tx, dia0, dia1);
           if (fora > 0) {
             avisos.push({
@@ -278,18 +309,29 @@ export class DreService {
     return dec(os!.total.toString()).add(dec(vd!.total.toString()));
   }
 
-  /** Contas a pagar (não canceladas) com competência no mês, por categoria; a categoria de comissões fica de fora. */
+  /** Contas a pagar (não canceladas) com competência no mês, por categoria; as de sistema (comissões, compra de peças, impostos) ficam de fora. */
   private async despesasCompetencia(tx: Tx, dia0: string, dia1: string): Promise<CategoriaValor[]> {
     const rows = await tx.$queryRaw<Array<{ id: string; titulo: string; grupo: GrupoDre | null; total: D }>>(Prisma.sql`
       SELECT c.id, c.titulo, c.grupo_dre::text AS grupo, SUM(t.valor) AS total
         FROM titulos_pagar t
         JOIN categorias_financeiras c ON c.id = t.categoria_id
        WHERE t.situacao <> 'CANCELADO'
-         AND c.chave_sistema IS DISTINCT FROM ${CHAVE_COMISSAO}
+         AND (c.chave_sistema IS NULL OR c.chave_sistema NOT IN (${Prisma.join([CHAVE_COMISSAO, CHAVE_FORNECEDOR_PECAS, CHAVE_IMPOSTOS])}))
          AND t.data_competencia BETWEEN ${dia0}::date AND ${dia1}::date
-       GROUP BY c.id, c.titulo, c.grupo_dre
+       GROUP BY c.id, c.titulo, c.grupo_dre, c.chave_sistema
        ORDER BY c.titulo, c.id`);
     return rows.map((r) => ({ id: r.id, titulo: r.titulo, grupo: r.grupo, tipo: 'DESPESA', valor: dec(r.total.toString()) }));
+  }
+
+  /** Soma (competência no mês) das contas não canceladas da categoria marcada com a chave. */
+  private async somaCompetenciaPorChave(tx: Tx, chave: string, dia0: string, dia1: string): Promise<D> {
+    const [r] = await tx.$queryRaw<Array<{ total: D }>>(Prisma.sql`
+      SELECT COALESCE(SUM(t.valor), 0) AS total
+        FROM titulos_pagar t
+        JOIN categorias_financeiras c ON c.id = t.categoria_id
+       WHERE t.situacao <> 'CANCELADO' AND c.chave_sistema = ${chave}
+         AND t.data_competencia BETWEEN ${dia0}::date AND ${dia1}::date`);
+    return dec(r!.total.toString());
   }
 
   private async contasComissaoCompetencia(tx: Tx, dia0: string, dia1: string): Promise<number> {
@@ -319,14 +361,16 @@ export class DreService {
   /** Contas pagas no mês (baixas não estornadas, valor + ajuste), por categoria; a de comissões vira CS. */
   private async despesasCaixa(tx: Tx, dia0: string, dia1: string): Promise<CategoriaValor[]> {
     const rows = await tx.$queryRaw<Array<{ id: string; titulo: string; grupo: GrupoDre | null; total: D }>>(Prisma.sql`
-      SELECT c.id, c.titulo, c.grupo_dre::text AS grupo, SUM(b.valor + b.ajuste) AS total
+      SELECT c.id, c.titulo,
+             COALESCE(c.grupo_dre::text, CASE WHEN c.chave_sistema IN (${CHAVE_FORNECEDOR_PECAS}, ${CHAVE_IMPOSTOS}) THEN 'OPERACIONAL' END) AS grupo,
+             SUM(b.valor + b.ajuste) AS total
         FROM baixas_pagar b
         JOIN titulos_pagar t ON t.id = b.titulo_id
         JOIN categorias_financeiras c ON c.id = t.categoria_id
        WHERE b.estornada_em IS NULL
          AND c.chave_sistema IS DISTINCT FROM ${CHAVE_COMISSAO}
          AND b.data_pagamento BETWEEN ${dia0}::date AND ${dia1}::date
-       GROUP BY c.id, c.titulo, c.grupo_dre
+       GROUP BY c.id, c.titulo, c.grupo_dre, c.chave_sistema
        ORDER BY c.titulo, c.id`);
     return rows.map((r) => ({ id: r.id, titulo: r.titulo, grupo: r.grupo, tipo: 'DESPESA', valor: dec(r.total.toString()) }));
   }
@@ -346,9 +390,12 @@ export class DreService {
 
   /** Categorias de despesa e receita (não excluídas, exceto a de comissões) sem grupo do DRE. */
   private async categoriasSemGrupo(tx: Tx): Promise<number> {
+    // As marcadas de compra de peças e impostos não dependem de grupo (K1): em competência a marca decide e no caixa
+    // valem como operacional. Fora da contagem nos dois regimes.
+    const ignorar = [CHAVE_COMISSAO, CHAVE_FORNECEDOR_PECAS, CHAVE_IMPOSTOS];
     const [r] = await tx.$queryRaw<Array<{ n: bigint }>>(Prisma.sql`
       SELECT COUNT(*) AS n FROM categorias_financeiras
-       WHERE deleted_at IS NULL AND grupo_dre IS NULL AND chave_sistema IS DISTINCT FROM ${CHAVE_COMISSAO}`);
+       WHERE deleted_at IS NULL AND grupo_dre IS NULL AND (chave_sistema IS NULL OR chave_sistema NOT IN (${Prisma.join(ignorar)}))`);
     return Number(r?.n ?? 0);
   }
 

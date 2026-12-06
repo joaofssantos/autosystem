@@ -20,7 +20,9 @@ let db: PrismaClient;
 function migrarAteAntes(schema: string) {
   const dir = mkdtempSync(path.join(tmpdir(), 'mig-catsis-'));
   try {
-    cpSync(path.join(API_DIR, 'prisma'), dir, { recursive: true, filter: (src) => !src.includes(NOVA) });
+    // Fora esta migration e as posteriores (as do W2-6 dependem de chave_sistema).
+    const posterior = (src: string) => /migrations\/\d{14}_[^/]+$/.test(src) && path.basename(src) >= NOVA;
+    cpSync(path.join(API_DIR, 'prisma'), dir, { recursive: true, filter: (src) => !posterior(src) && !src.includes(NOVA) });
     execFileSync('npx', ['prisma', 'migrate', 'deploy', '--schema', path.join(dir, 'schema.prisma')], {
       cwd: API_DIR,
       env: { ...process.env, DATABASE_URL: urlDoSchema(schema) },

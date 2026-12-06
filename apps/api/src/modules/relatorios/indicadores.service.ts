@@ -9,7 +9,7 @@ import {
 } from '@oficina/shared';
 
 import { ValidationError } from '../../lib/errors.js';
-import { dec, deDate, fmt, FUSO_OFICINA, hoje as hojeSP } from '../financeiro/financeiro.money.js';
+import { addDias, dec, deDate, fmt, FUSO_OFICINA, hoje as hojeSP } from '../financeiro/financeiro.money.js';
 import { CHAVE_COMISSAO } from '../financeiro/financeiro.seed.js';
 import { recebidoNoPeriodo } from '../financeiro/visao.service.js';
 
@@ -28,17 +28,17 @@ const CEM = dec(100);
 
 const mesDe = (data: string) => data.slice(0, 7);
 
-function somaMeses(mes: string, n: number): string {
+export function somaMeses(mes: string, n: number): string {
   const [a, m] = mes.split('-').map(Number) as [number, number];
   const idx = a * 12 + (m - 1) + n;
   return `${Math.floor(idx / 12)}-${String((idx % 12) + 1).padStart(2, '0')}`;
 }
-const diffMeses = (de: string, ate: string) => {
+export const diffMeses = (de: string, ate: string) => {
   const [a1, m1] = de.split('-').map(Number) as [number, number];
   const [a2, m2] = ate.split('-').map(Number) as [number, number];
   return (a2 - a1) * 12 + (m2 - m1);
 };
-const ultimoDia = (mes: string) => {
+export const ultimoDia = (mes: string) => {
   const [a, m] = mes.split('-').map(Number) as [number, number];
   return deDate(new Date(Date.UTC(a, m, 0)));
 };
@@ -59,10 +59,29 @@ async function serieSql(tx: Tx, consulta: Prisma.Sql): Promise<Serie> {
   return new Map(rows.map((r) => [r.mes, dec(r.total.toString())]));
 }
 
+type SeriesCfQtd = { cfPago: Serie; comissoes: Serie; osEntregues: Serie; vendas: Serie };
+/** CF do mês: contas variáveis pagas + comissões geradas. */
+const cfDoMes = (d: SeriesCfQtd, mes: string) => doMes(d.cfPago, mes).add(doMes(d.comissoes, mes));
+/** Qtd do mês: OS entregues + vendas de balcão finalizadas. */
+const qtdDoMes = (d: SeriesCfQtd, mes: string) => doMes(d.osEntregues, mes).add(doMes(d.vendas, mes)).toNumber();
+
 export class IndicadoresService {
   constructor(private prisma: PrismaClient) {}
 
   async calcular(q: IndicadoresQuery, dataHoje = hojeSP()): Promise<IndicadoresDTO> {
+    // Um único retrato do banco para todas as séries.
+    return this.prisma.$transaction((tx) => this.calcularEm(tx, q, dataHoje), {
+      isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+    });
+  }
+
+  /** Mesmo cálculo, dentro de uma transação do chamador (o painel de desempenho lê tudo do mesmo retrato). */
+  async calcularEm(tx: Tx, q: IndicadoresQuery, dataHoje = hojeSP()): Promise<IndicadoresDTO> {
+    return (await this.apurar(tx, q, dataHoje)).dto;
+  }
+
+  /** Como `calcularEm`, mas devolve também PE e Objetivo sem arredondar (o painel faz contas em cima deles). */
+  async apurar(tx: Tx, q: IndicadoresQuery, dataHoje = hojeSP()): Promise<{ dto: IndicadoresDTO; pe: D | null; objetivo: D | null }> {
     const mesCorrente = mesDe(dataHoje);
     const ateSolic = q.ate ?? mesCorrente;
     const deSolic = q.de ?? somaMeses(ateSolic, -11);
@@ -76,77 +95,78 @@ export class IndicadoresService {
     }
 
     const avisos: string[] = [];
-    // Um único retrato do banco para todas as séries.
-    return this.prisma.$transaction(
-      async (tx) => {
-        const cfg = await tx.configuracao.findFirst({ select: { inicioApuracao: true, metaLucroEquipe: true } });
-        const inicio = cfg?.inicioApuracao ? deDate(cfg.inicioApuracao) : null;
-        const meta = cfg?.metaLucroEquipe ?? null;
+    const cfg = await tx.configuracao.findFirst({ select: { inicioApuracao: true, metaLucroEquipe: true } });
+    const inicio = cfg?.inicioApuracao ? deDate(cfg.inicioApuracao) : null;
+    const meta = cfg?.metaLucroEquipe ?? null;
 
-        let ate = ateSolic;
-        if (diffMeses(mesCorrente, ate) > 0) {
-          ate = mesCorrente;
-          avisos.push(`Mês final ajustado para o mês corrente (${mesCorrente}).`);
-        }
-        let de = deSolic;
-        let cortado = false;
-        if (inicio && diffMeses(de, mesDe(inicio)) > 0) {
-          de = mesDe(inicio);
-          cortado = true;
-          avisos.push(`Período cortado no início da apuração (${mesDe(inicio)}): meses anteriores não são considerados.`);
-        }
-        if (!inicio) avisos.push('Configure o início da apuração em Configurações para limitar o período analisado.');
-        if (meta === null) avisos.push('Configure a meta de lucro da equipe em Configurações para ver o Objetivo.');
+    let ate = ateSolic;
+    if (diffMeses(mesCorrente, ate) > 0) {
+      ate = mesCorrente;
+      avisos.push(`Mês final ajustado para o mês corrente (${mesCorrente}).`);
+    }
+    let de = deSolic;
+    let cortado = false;
+    if (inicio && diffMeses(de, mesDe(inicio)) > 0) {
+      de = mesDe(inicio);
+      cortado = true;
+      avisos.push(`Período cortado no início da apuração (${mesDe(inicio)}): meses anteriores não são considerados.`);
+    }
+    if (!inicio) avisos.push('Configure o início da apuração em Configurações para limitar o período analisado.');
+    if (meta === null) avisos.push('Configure a meta de lucro da equipe em Configurações para ver o Objetivo.');
 
-        const meses = listaMeses(de, ate);
+    const meses = listaMeses(de, ate);
 
-        // I3 (W2-9): só as categorias sem natureza que tiveram baixa no período — as que de fato entram no CO.
-        const semNatureza = meses.length ? await this.contarSemNatureza(tx, `${de}-01`, ultimoDia(ate)) : 0;
-        if (semNatureza > 0) {
-          avisos.push(`${semNatureza} categoria(s) de despesa sem natureza (fixa/variável): contam como custo de operação.`);
-        }
-        // I5 (W2-9): a comissão já entra pela data em que foi gerada; contas pagas na categoria de sistema ficam fora do CF.
-        const comissaoPaga = meses.length ? await this.contarPagasComissao(tx, `${de}-01`, ultimoDia(ate)) : { n: 0, titulo: '' };
-        if (comissaoPaga.n > 0) {
-          avisos.push(
-            `${comissaoPaga.n} conta(s) paga(s) na categoria "${comissaoPaga.titulo}" ficam fora do CF: a comissão já entra pela data em que foi gerada.`,
-          );
-        }
+    // I3 (W2-9): só as categorias sem natureza que tiveram baixa no período — as que de fato entram no CO.
+    const semNatureza = meses.length ? await this.contarSemNatureza(tx, `${de}-01`, ultimoDia(ate)) : 0;
+    if (semNatureza > 0) {
+      avisos.push(`${semNatureza} categoria(s) de despesa sem natureza (fixa/variável): contam como custo de operação.`);
+    }
+    // I5 (W2-9): a comissão já entra pela data em que foi gerada; contas pagas na categoria de sistema ficam fora do CF.
+    const comissaoPaga = meses.length ? await this.contarPagasComissao(tx, `${de}-01`, ultimoDia(ate)) : { n: 0, titulo: '' };
+    if (comissaoPaga.n > 0) {
+      avisos.push(
+        `${comissaoPaga.n} conta(s) paga(s) na categoria "${comissaoPaga.titulo}" ficam fora do CF: a comissão já entra pela data em que foi gerada.`,
+      );
+    }
 
-        // Minor 2: sem categoria marcada como "de comissões", a comissão paga cai no CF/CO como despesa comum.
-        if (meses.length && !(await this.haCategoriaComissao(tx))) {
-          avisos.push('Nenhuma categoria de despesa marcada como "de comissões": o dono pode marcá-la em Financeiro › Categorias.');
-        }
+    // Minor 2: sem categoria marcada como "de comissões", a comissão paga cai no CF/CO como despesa comum.
+    if (meses.length && !(await this.haCategoriaComissao(tx))) {
+      avisos.push('Nenhuma categoria de despesa marcada como "de comissões": o dono pode marcá-la em Financeiro › Categorias.');
+    }
 
-        const dados = meses.length ? await this.series(tx, de, ate, meses) : null;
-        const dto = this.montar(meses, dados, mesCorrente, meta);
+    const dados = meses.length ? await this.series(tx, de, ate, meses) : null;
+    const calc = this.montar(meses, dados, mesCorrente, meta);
 
-        if (meses.includes(mesCorrente)) avisos.push('Mês corrente incompleto: fora das médias e somas.');
-        if (!meses.length) avisos.push('O início da apuração é posterior ao período consultado.');
+    if (meses.includes(mesCorrente)) avisos.push('Mês corrente incompleto: fora das médias e somas.');
+    if (!meses.length) avisos.push('O início da apuração é posterior ao período consultado.');
 
-        return {
-          periodo: {
-            de,
-            ate,
-            deSolicitado: deSolic,
-            ateSolicitado: ateSolic,
-            hoje: dataHoje,
-            mesCorrente,
-            inicioApuracao: inicio,
-            cortadoNoInicioApuracao: cortado,
-            metaLucroEquipe: meta === null ? null : fmt(meta),
-            mesesCompletos: dto.completos,
-          },
-          meses: dto.meses,
-          medias: dto.medias,
-          somas: dto.somas,
-          cards: dto.cards,
-          categoriasSemNatureza: semNatureza,
-          avisos,
-        } satisfies IndicadoresDTO;
+    const dto = {
+      periodo: {
+        de,
+        ate,
+        deSolicitado: deSolic,
+        ateSolicitado: ateSolic,
+        hoje: dataHoje,
+        mesCorrente,
+        inicioApuracao: inicio,
+        cortadoNoInicioApuracao: cortado,
+        metaLucroEquipe: meta === null ? null : fmt(meta),
+        mesesCompletos: calc.completos,
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
-    );
+      meses: calc.meses,
+      medias: calc.medias,
+      somas: calc.somas,
+      cards: calc.cards,
+      categoriasSemNatureza: semNatureza,
+      avisos,
+    } satisfies IndicadoresDTO;
+    return { dto, pe: calc.pe, objetivo: calc.objetivo };
+  }
+
+  /** Recebido, CF e Qtd do mês de `mes-01` até `ateDia` (inclusive), pelas mesmas regras e consultas dos Indicadores. */
+  async parcialDoMes(tx: Tx, mes: string, ateDia: string): Promise<{ recebido: D; cf: D; qtd: number }> {
+    const dados = await this.series(tx, mes, mes, [mes], ateDia);
+    return { recebido: doMes(dados.recebido, mes), cf: cfDoMes(dados, mes), qtd: qtdDoMes(dados, mes) };
   }
 
   private async contarSemNatureza(tx: Tx, dia0: string, dia1: string): Promise<number> {
@@ -180,16 +200,17 @@ export class IndicadoresService {
     return { n: Number(r?.n ?? 0), titulo: r?.titulo ?? '' };
   }
 
-  private async series(tx: Tx, de: string, ate: string, meses: string[]) {
+  /** `ateDia` (opcional) corta o último mês nesse dia, inclusive (mês corrente até hoje). */
+  private async series(tx: Tx, de: string, ate: string, meses: string[], ateDia?: string) {
     const dia0 = `${de}-01`;
-    const dia1 = ultimoDia(ate);
+    const dia1 = ateDia ?? ultimoDia(ate);
     // Datas locais (São Paulo): [início do 1º mês, início do mês seguinte ao último).
     const ini = `${de}-01 00:00:00`;
-    const fim = `${somaMeses(ate, 1)}-01 00:00:00`;
+    const fim = ateDia ? `${addDias(ateDia, 1)} 00:00:00` : `${somaMeses(ate, 1)}-01 00:00:00`;
 
     // Recebido: a MESMA fonte da visão financeira, por mês.
     const recebido: Serie = new Map();
-    for (const m of meses) recebido.set(m, await recebidoNoPeriodo(tx, `${m}-01`, ultimoDia(m)));
+    for (const m of meses) recebido.set(m, await recebidoNoPeriodo(tx, `${m}-01`, ateDia && m === ate ? ateDia : ultimoDia(m)));
 
     // Contas a pagar PAGAS (baixas não estornadas; abatimento + juros/taxa), por natureza da categoria.
     const pagas = await tx.$queryRaw<Array<{ mes: string; variavel: boolean; total: D }>>(Prisma.sql`
@@ -259,10 +280,10 @@ export class IndicadoresService {
     type Linha = { mes: string; completo: boolean; r: D; qtd: number; cf: D; co: D; dt: D; mc: D; llc: D };
     const linhas: Linha[] = meses.map((mes) => {
       const r = doMes(dados!.recebido, mes);
-      const cf = doMes(dados!.cfPago, mes).add(doMes(dados!.comissoes, mes));
+      const cf = cfDoMes(dados!, mes);
       const co = doMes(dados!.co, mes);
       const dt = cf.add(co);
-      const qtd = doMes(dados!.osEntregues, mes).add(doMes(dados!.vendas, mes)).toNumber();
+      const qtd = qtdDoMes(dados!, mes);
       return { mes, completo: mes < mesCorrente, r, qtd, cf, co, dt, mc: r.minus(cf), llc: r.minus(dt) };
     });
     const completas = linhas.filter((l) => l.completo);
@@ -328,6 +349,8 @@ export class IndicadoresService {
     const objetivo = meta !== null && mdp ? mdp.div(CEM.minus(meta).div(CEM)) : null;
 
     return {
+      pe,
+      objetivo,
       completos: n,
       meses: mesesDto,
       medias: totais(true),

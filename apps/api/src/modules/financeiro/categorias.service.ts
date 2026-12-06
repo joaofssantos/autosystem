@@ -24,8 +24,11 @@ function dto(c: CategoriaFinanceira): CategoriaFinanceiraDTO {
     grupoDre: c.grupoDre,
     ativa: c.ativa,
     comissao: c.chaveSistema === CHAVE_COMISSAO,
+    chaveSistema: c.chaveSistema,
   };
 }
+
+const ROTULO_MARCA: Record<string, string> = { COMISSAO_FUNCIONARIO: 'Comissões', FORNECEDOR_PECAS: 'Compra de peças', IMPOSTOS: 'Impostos' };
 
 export class CategoriasService {
   constructor(private prisma: PrismaClient) {}
@@ -117,23 +120,34 @@ export class CategoriasService {
 
   /** Minor 2 (W2-9): o dono marca qual categoria de despesa é a "de comissões" (no máximo uma; marcar outra move a marca). */
   async definirComissao(id: string, comissao: boolean, userId: string) {
+    const r = await this.definirMarca(id, CHAVE_COMISSAO, comissao, userId);
+    return { data: r.data, message: comissao ? 'Categoria de comissões definida' : 'Categoria de comissões desmarcada' };
+  }
+
+  /**
+   * Marcação estável de sistema (comissões, fornecedor de peças, impostos): no máximo uma categoria por chave;
+   * marcar outra move a marca. K1 (W2-6) generalizou a de comissões.
+   */
+  async definirMarca(id: string, chave: string, marcada: boolean, userId: string) {
     const atual = await this.buscar(id);
-    if (comissao && atual.tipo !== 'DESPESA') throw new BusinessRuleError('Só categoria de despesa pode ser a de comissões');
+    if (marcada && atual.tipo !== 'DESPESA') throw new BusinessRuleError('Só categoria de despesa pode receber esta marcação');
+    // Uma categoria carrega uma marca só: trocar de uma para outra em silêncio mudaria o DRE sem o dono perceber.
+    if (marcada && atual.chaveSistema && atual.chaveSistema !== chave) {
+      throw new BusinessRuleError(`Esta categoria já está marcada como ${ROTULO_MARCA[atual.chaveSistema] ?? atual.chaveSistema}; desmarque antes`);
+    }
     const c = await this.prisma.$transaction(async (tx) => {
       // J1 (W2-7): duas marcações opostas e simultâneas travavam as linhas em ordens inversas (deadlock 40P01 → 500).
       // O lock consultivo da transação serializa as trocas de marca; a ordem das linhas deixa de importar.
-      await tx.$executeRawUnsafe(`SELECT pg_advisory_xact_lock(hashtext('categoria_comissao'))`);
-      if (!comissao) {
-        if (atual.chaveSistema !== CHAVE_COMISSAO) return atual;
+      // K3 (W2-6): a chave inclui o schema do tenant — o lock é por banco, e oficinas diferentes não se esperam.
+      await tx.$executeRawUnsafe(`SELECT pg_advisory_xact_lock(hashtext('categoria_sistema:' || current_schema()))`);
+      if (!marcada) {
+        if (atual.chaveSistema !== chave) return atual;
         return tx.categoriaFinanceira.update({ where: { id }, data: { chaveSistema: null, updatedBy: userId } });
       }
-      await tx.categoriaFinanceira.updateMany({
-        where: { chaveSistema: CHAVE_COMISSAO, id: { not: id } },
-        data: { chaveSistema: null, updatedBy: userId },
-      });
-      return tx.categoriaFinanceira.update({ where: { id }, data: { chaveSistema: CHAVE_COMISSAO, updatedBy: userId } });
+      await tx.categoriaFinanceira.updateMany({ where: { chaveSistema: chave, id: { not: id } }, data: { chaveSistema: null, updatedBy: userId } });
+      return tx.categoriaFinanceira.update({ where: { id }, data: { chaveSistema: chave, updatedBy: userId } });
     });
-    return { data: dto(c), message: comissao ? 'Categoria de comissões definida' : 'Categoria de comissões desmarcada' };
+    return { data: dto(c), message: marcada ? 'Categoria marcada' : 'Marcação removida' };
   }
 
   async remover(id: string, userId: string) {

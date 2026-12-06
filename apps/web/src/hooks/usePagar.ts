@@ -24,6 +24,8 @@ export const useAtualizarCategoria = () =>
   useMutacao((v: { id: string; data: AtualizarCategoriaFinanceiraInput }) => svc.atualizarCategoria(v.id, v.data));
 export const useDefinirCategoriaComissao = () =>
   useMutacao((v: { id: string; comissao: boolean }) => svc.definirCategoriaComissao(v.id, v.comissao));
+export const useDefinirCategoriaMarca = () =>
+  useMutacao((v: { id: string; chave: 'FORNECEDOR_PECAS' | 'IMPOSTOS'; marcada: boolean }) => svc.definirCategoriaMarca(v.id, v.chave, v.marcada));
 export const useRemoverCategoria = () => useMutacao((id: string) => svc.removerCategoria(id));
 
 export function useTitulosPagar(params: ListarTitulosPagarQueryInput) {
