@@ -21,6 +21,7 @@ function dto(c: CategoriaFinanceira): CategoriaFinanceiraDTO {
     tipo: c.tipo,
     natureza: c.natureza,
     tipoGasto: c.tipoGasto,
+    grupoDre: c.grupoDre,
     ativa: c.ativa,
     comissao: c.chaveSistema === CHAVE_COMISSAO,
   };
@@ -82,6 +83,7 @@ export class CategoriasService {
         tipo: body.tipo,
         natureza: despesa ? body.natureza : null,
         tipoGasto: despesa ? body.tipoGasto : null,
+        grupoDre: body.grupoDre ?? null,
         ativa: body.ativa ?? true,
         createdBy: userId,
       },
@@ -105,6 +107,7 @@ export class CategoriasService {
         ...(body.grupoPaiId !== undefined ? { grupoPaiId: body.grupoPaiId } : {}),
         ...(despesa && body.natureza ? { natureza: body.natureza } : {}),
         ...(despesa && body.tipoGasto ? { tipoGasto: body.tipoGasto } : {}),
+        ...(body.grupoDre !== undefined ? { grupoDre: body.grupoDre } : {}),
         ...(body.ativa !== undefined ? { ativa: body.ativa } : {}),
         updatedBy: userId,
       },
@@ -117,6 +120,9 @@ export class CategoriasService {
     const atual = await this.buscar(id);
     if (comissao && atual.tipo !== 'DESPESA') throw new BusinessRuleError('Só categoria de despesa pode ser a de comissões');
     const c = await this.prisma.$transaction(async (tx) => {
+      // J1 (W2-7): duas marcações opostas e simultâneas travavam as linhas em ordens inversas (deadlock 40P01 → 500).
+      // O lock consultivo da transação serializa as trocas de marca; a ordem das linhas deixa de importar.
+      await tx.$executeRawUnsafe(`SELECT pg_advisory_xact_lock(hashtext('categoria_comissao'))`);
       if (!comissao) {
         if (atual.chaveSistema !== CHAVE_COMISSAO) return atual;
         return tx.categoriaFinanceira.update({ where: { id }, data: { chaveSistema: null, updatedBy: userId } });

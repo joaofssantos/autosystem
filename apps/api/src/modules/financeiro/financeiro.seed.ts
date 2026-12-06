@@ -83,8 +83,10 @@ export async function seedFinanceiroPadrao(prisma: PrismaClient, createdBy = 'se
     });
     if (existente) continue;
     const marcar = tenantNovo && c.titulo === 'Comissão funcionário';
+    // Grupo do DRE (W2-7): mesma regra conservadora do backfill (variável ou de custo → operacional); a administrativa é óbvia.
+    const grupoDre = c.natureza === 'VARIAVEL' || c.tipoGasto === 'CUSTO' ? 'OPERACIONAL' : c.titulo === 'Despesa administrativa' ? 'ADMINISTRATIVA' : null;
     await prisma.categoriaFinanceira.create({
-      data: { ...c, tipo: 'DESPESA', createdBy, ...(marcar ? { chaveSistema: CHAVE_COMISSAO } : {}) },
+      data: { ...c, tipo: 'DESPESA', grupoDre, createdBy, ...(marcar ? { chaveSistema: CHAVE_COMISSAO } : {}) },
     });
   }
 
