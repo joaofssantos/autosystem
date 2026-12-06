@@ -73,19 +73,19 @@ export async function seedFinanceiroPadrao(prisma: PrismaClient, createdBy = 'se
     criadas += 1;
   }
 
+  // Só um tenant NOVO (nenhuma categoria, nem excluída) recebe a marcação de comissões. Em tenant existente o
+  // seed nunca cria nem altera a marcação: a escolha do dono (renomear, trocar, desmarcar) é preservada.
+  const tenantNovo = (await prisma.categoriaFinanceira.count()) === 0;
   for (const c of CATEGORIAS) {
     // Inclui as excluídas na busca: o seed não recria uma categoria que o usuário removeu.
     const existente = await prisma.categoriaFinanceira.findFirst({
       where: { titulo: { equals: c.titulo, mode: 'insensitive' } },
     });
-    const chaveSistema = c.titulo === 'Comissão funcionário' ? CHAVE_COMISSAO : undefined;
-    if (!existente) {
-      await prisma.categoriaFinanceira.create({ data: { ...c, tipo: 'DESPESA', createdBy, ...(chaveSistema ? { chaveSistema } : {}) } });
-    } else if (chaveSistema && !existente.chaveSistema && !existente.deletedAt) {
-      // Oficina anterior à marcação: marca a categoria existente, se ninguém já a tem.
-      const jaMarcada = await prisma.categoriaFinanceira.findUnique({ where: { chaveSistema } });
-      if (!jaMarcada) await prisma.categoriaFinanceira.update({ where: { id: existente.id }, data: { chaveSistema } });
-    }
+    if (existente) continue;
+    const marcar = tenantNovo && c.titulo === 'Comissão funcionário';
+    await prisma.categoriaFinanceira.create({
+      data: { ...c, tipo: 'DESPESA', createdBy, ...(marcar ? { chaveSistema: CHAVE_COMISSAO } : {}) },
+    });
   }
 
   return { contas: CONTAS.length, formas: FORMAS.length, formasCriadas: criadas };

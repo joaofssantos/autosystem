@@ -1,4 +1,4 @@
-import type { PrismaClient } from '@prisma/client';
+import { Prisma, type PrismaClient } from '@prisma/client';
 
 import { buildMeta } from '@oficina/shared';
 
@@ -92,6 +92,19 @@ export class RestaurarService {
     return { data, meta: buildMeta(total, params.page, params.pageSize) };
   }
 
+  /** CPF/CNPJ conflita pelos dígitos (formatado × só dígitos). O cliente Prisma já resolve o schema do tenant. */
+  private async conflitoDocumento(recurso: RecursoRestauravel, valor: string, id: string): Promise<boolean> {
+    const digitos = valor.replace(/\D/g, '');
+    if (!digitos) return false;
+    const tabela = recurso === 'clientes' ? Prisma.raw('clientes') : Prisma.raw('funcionarios');
+    const r = await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT id FROM ${tabela}
+       WHERE deleted_at IS NULL AND id <> ${id}
+         AND regexp_replace(documento, ${'\\D'}, '', 'g') = ${digitos}
+       LIMIT 1`);
+    return r.length > 0;
+  }
+
   async restaurar(recurso: RecursoRestauravel, id: string, userId: string) {
     const c = CONFIG[recurso];
     const modelo = c.modelo(this.prisma);
@@ -106,7 +119,10 @@ export class RestaurarService {
     for (const { campo, rotulo } of c.unicos) {
       const valor = registro[campo];
       if (valor === null || valor === undefined || valor === '') continue;
-      const conflito = await modelo.findFirst({ where: { [campo]: valor, deletedAt: null, id: { not: id } }, select: { id: true } });
+      const conflito =
+        campo === 'documento'
+          ? await this.conflitoDocumento(recurso, String(valor), id)
+          : await modelo.findFirst({ where: { [campo]: valor, deletedAt: null, id: { not: id } }, select: { id: true } });
       if (conflito) throw new ConflictError(`Já existe um ${c.rotulo} ativo com ${rotulo} ${String(valor)}; nada foi restaurado.`);
     }
 

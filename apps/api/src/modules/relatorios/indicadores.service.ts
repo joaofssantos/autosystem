@@ -106,10 +106,10 @@ export class IndicadoresService {
           avisos.push(`${semNatureza} categoria(s) de despesa sem natureza (fixa/variável): contam como custo de operação.`);
         }
         // I5 (W2-9): a comissão já entra pela data em que foi gerada; contas pagas na categoria de sistema ficam fora do CF.
-        const comissaoPaga = meses.length ? await this.contarPagasComissao(tx, `${de}-01`, ultimoDia(ate)) : 0;
-        if (comissaoPaga > 0) {
+        const comissaoPaga = meses.length ? await this.contarPagasComissao(tx, `${de}-01`, ultimoDia(ate)) : { n: 0, titulo: '' };
+        if (comissaoPaga.n > 0) {
           avisos.push(
-            `${comissaoPaga} conta(s) paga(s) na categoria "Comissão funcionário" ficam fora do CF: a comissão já entra pela data em que foi gerada.`,
+            `${comissaoPaga.n} conta(s) paga(s) na categoria "${comissaoPaga.titulo}" ficam fora do CF: a comissão já entra pela data em que foi gerada.`,
           );
         }
 
@@ -168,16 +168,16 @@ export class IndicadoresService {
     return Number(r?.n ?? 0) > 0;
   }
 
-  private async contarPagasComissao(tx: Tx, dia0: string, dia1: string): Promise<number> {
-    const [r] = await tx.$queryRaw<Array<{ n: bigint }>>(Prisma.sql`
-      SELECT COUNT(DISTINCT t.id) AS n
+  private async contarPagasComissao(tx: Tx, dia0: string, dia1: string): Promise<{ n: number; titulo: string }> {
+    const [r] = await tx.$queryRaw<Array<{ n: bigint; titulo: string | null }>>(Prisma.sql`
+      SELECT COUNT(DISTINCT t.id) AS n, MAX(c.titulo) AS titulo
         FROM baixas_pagar b
         JOIN titulos_pagar t ON t.id = b.titulo_id
         JOIN categorias_financeiras c ON c.id = t.categoria_id
        WHERE b.estornada_em IS NULL
          AND c.chave_sistema = ${CHAVE_COMISSAO}
          AND b.data_pagamento BETWEEN ${dia0}::date AND ${dia1}::date`);
-    return Number(r?.n ?? 0);
+    return { n: Number(r?.n ?? 0), titulo: r?.titulo ?? '' };
   }
 
   private async series(tx: Tx, de: string, ate: string, meses: string[]) {

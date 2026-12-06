@@ -128,6 +128,18 @@ describe.each(RECURSOS)('restaurar excluídos — $nome', (r) => {
 });
 
 describe('restaurar excluídos — regras específicas', () => {
+  it.each([
+    ['dígitos × formatado', '23818233446', '238.182.334-46'],
+    ['formatado × dígitos', '238.182.334-47', '23818233447'],
+  ])('cliente: CPF compara só os dígitos (%s) → 409 e continua um só ativo', async (_n, docExcluido, docAtivo) => {
+    const velho = await owner.call('/api/v1/clientes', { tipo: 'PF', nome: 'Velho fmt', documento: docExcluido });
+    await excluir(RECURSOS[0], velho.id);
+    await owner.call('/api/v1/clientes', { tipo: 'PF', nome: 'Novo fmt', documento: docAtivo });
+    const res = await owner.raw('POST', `/api/v1/clientes/${velho.id}/restaurar`);
+    expect(res.statusCode, res.payload).toBe(409);
+    expect(idsDe(json(await owner.raw('GET', '/api/v1/clientes/excluidos?pageSize=100')))).toContain(velho.id);
+  });
+
   it('cliente: conflito de CPF/CNPJ com um cadastro ativo → 409 e nada muda', async () => {
     const doc = cpf();
     const velho = await owner.call('/api/v1/clientes', { tipo: 'PF', nome: 'Velho', documento: doc });

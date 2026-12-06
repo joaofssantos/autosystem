@@ -108,6 +108,14 @@ describe('I5 — "Comissão funcionário" (categoria de sistema) fica fora do CF
     expect(r.meses[0].cf).toBe('200.00');
   });
 
+  it('o aviso usa o título atual da categoria marcada (renomeada pelo dono)', async () => {
+    const db = await prisma();
+    const marcada = await db.categoriaFinanceira.findFirstOrThrow({ where: { chaveSistema: 'COMISSAO_FUNCIONARIO' } });
+    const r = await ind('?de=2026-02&ate=2026-02');
+    expect(r.avisos.join(' ')).toContain(`"${marcada.titulo}"`);
+    expect(r.avisos.join(' ')).not.toContain('"Comissão funcionário"');
+  });
+
   it('sem conta paga na categoria de sistema → sem aviso', async () => {
     const r = await ind('?de=2026-04&ate=2026-04');
     expect(r.avisos.join(' ')).not.toMatch(/Comissão funcionário/);
