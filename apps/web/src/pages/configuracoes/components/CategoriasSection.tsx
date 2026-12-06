@@ -28,6 +28,7 @@ import {
   useCategorias,
   useCriarCategoria,
   useDefinirCategoriaComissao,
+  useDefinirCategoriaMarca,
   useRemoverCategoria,
 } from '../../../hooks/usePagar.js';
 import { apiErrorMessage } from '../../../lib/errors.js';
@@ -126,6 +127,7 @@ export function CategoriasSection(props: { canConfig: boolean }) {
   const atualizar = useAtualizarCategoria();
   const remover = useRemoverCategoria();
   const definirComissao = useDefinirCategoriaComissao();
+  const definirMarca = useDefinirCategoriaMarca();
   const ehDono = useCan('config:write'); // só o dono escolhe a categoria "de comissões"
   const [edit, setEdit] = useState<{ categoria: CategoriaFinanceiraDTO | null } | null>(null);
   const [del, setDel] = useState<CategoriaFinanceiraDTO | null>(null);
@@ -182,6 +184,8 @@ export function CategoriasSection(props: { canConfig: boolean }) {
                 <TableCell>
                   {c.ativa ? <Chip size="small" color="success" label="Ativa" /> : <Chip size="small" label="Inativa" />}
                   {c.comissao ? <Chip size="small" color="info" label="Comissões" sx={{ ml: 0.5 }} data-testid="categoria-comissao-chip" /> : null}
+                  {c.chaveSistema === 'FORNECEDOR_PECAS' ? <Chip size="small" color="info" label="Compra de peças" sx={{ ml: 0.5 }} data-testid="categoria-fornecedor-chip" /> : null}
+                  {c.chaveSistema === 'IMPOSTOS' ? <Chip size="small" color="info" label="Impostos" sx={{ ml: 0.5 }} data-testid="categoria-impostos-chip" /> : null}
                 </TableCell>
                 {props.canConfig ? (
                   <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
@@ -194,6 +198,19 @@ export function CategoriasSection(props: { canConfig: boolean }) {
                         {c.comissao ? 'Desmarcar comissões' : 'Marcar como comissões'}
                       </Button>
                     ) : null}
+                    {ehDono && c.tipo === 'DESPESA'
+                      ? (['FORNECEDOR_PECAS', 'IMPOSTOS'] as const).map((chave) => (
+                          <Button
+                            key={chave}
+                            size="small"
+                            onClick={() => tentar(() => definirMarca.mutateAsync({ id: c.id, chave, marcada: c.chaveSistema !== chave }), 'Erro ao alterar a marcação da categoria.')}
+                            data-testid={`categoria-marca-${chave}`}
+                          >
+                            {c.chaveSistema === chave ? 'Desmarcar ' : 'Marcar como '}
+                            {chave === 'FORNECEDOR_PECAS' ? 'compra de peças' : 'impostos'}
+                          </Button>
+                        ))
+                      : null}
                     <Button size="small" onClick={() => tentar(() => atualizar.mutateAsync({ id: c.id, data: { ativa: !c.ativa } }), 'Erro ao alterar a categoria.')} data-testid="categoria-ativar">
                       {c.ativa ? 'Inativar' : 'Ativar'}
                     </Button>

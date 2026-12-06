@@ -8,6 +8,7 @@ import { ReceitaLineChart } from './components/ReceitaLineChart.js';
 import { TecnicoBarChart } from './components/TecnicoBarChart.js';
 import { TopServicosTable } from './components/TopServicosTable.js';
 import { AlertaList } from './components/AlertaList.js';
+import { GuiaDoMesCard } from './components/GuiaDoMesCard.js';
 import { PeriodoSelector, type PeriodoState } from './components/PeriodoSelector.js';
 
 function toMoney(v: number) {
@@ -39,6 +40,8 @@ export function DashboardPage() {
         </Typography>
         <Chip size="small" label={tab === 0 ? 'Operacional' : 'Gerencial'} />
       </Stack>
+
+      <GuiaDoMesCard />
 
       <Tabs value={tab} onChange={(_, v) => setTab(v)}>
         <Tab label="Operacional" />

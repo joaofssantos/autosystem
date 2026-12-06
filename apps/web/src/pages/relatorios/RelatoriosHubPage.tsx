@@ -1,4 +1,4 @@
-import { Assessment, Groups, Receipt, Inventory2, Paid, QueryStats, TrendingUp } from '@mui/icons-material';
+import { Assessment, Groups, Speed, Receipt, Inventory2, Paid, QueryStats, TrendingUp } from '@mui/icons-material';
 import { Box, Card, CardActionArea, CardContent, Grid, Stack, Typography } from '@mui/material';
 import { Link } from 'react-router-dom';
 
@@ -83,6 +83,26 @@ export function RelatoriosHubPage() {
                       <Typography fontWeight={900}>Indicadores</Typography>
                       <Typography variant="caption" color="text.secondary">
                         Margem, ponto de equilíbrio e lucro por mês
+                      </Typography>
+                    </Box>
+                  </Stack>
+                </CardContent>
+              </CardActionArea>
+            </Card>
+          </Grid>
+        ) : null}
+
+        {canFinance ? (
+          <Grid item xs={12} md={4}>
+            <Card sx={{ borderRadius: 3 }}>
+              <CardActionArea component={Link} to="/relatorios/desempenho" data-testid="hub-desempenho">
+                <CardContent>
+                  <Stack direction="row" spacing={1.5} alignItems="center">
+                    <Speed color="action" />
+                    <Box>
+                      <Typography fontWeight={900}>Desempenho</Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        Ritmo do mês em relação à meta, por dia útil
                       </Typography>
                     </Box>
                   </Stack>
