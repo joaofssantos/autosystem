@@ -1,3 +1,4 @@
+export * from './datas.schema.js';
 export * from './pagination.schema.js';
 export * from './cadastros.schema.js';
 export * from './patio.schema.js';
