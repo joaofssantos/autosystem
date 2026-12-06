@@ -53,6 +53,14 @@ interface DecisaoLinha {
   lucro: string;
 }
 
+/** Lucro padrão (%): entre 0 (exclusivo) e 1000, o mesmo teto do servidor. */
+const lucroValido = (v: string) => {
+  const n = Number(v.replace(',', '.'));
+  return n > 0 && n <= 1000;
+};
+const mensagemLucro = (v: string) =>
+  Number(v.replace(',', '.')) > 1000 ? 'O lucro padrão pode ser no máximo 1000%' : 'Informe o lucro padrão (> 0) para calcular o preço de venda';
+
 function BuscaProduto(props: { valor: string; onEscolher: (id: string | null, nome: string) => void; testId: string }) {
   const [texto, setTexto] = useState('');
   const [busca, setBusca] = useState('');
@@ -85,6 +93,8 @@ function BuscaProduto(props: { valor: string; onEscolher: (id: string | null, no
 
 export function ImportarNfe(props: { onVerMovimentacoes?: () => void }) {
   const podeSelecionar = useRef<HTMLInputElement | null>(null);
+  // R3/m4b: versão da leitura. Trocar arquivo/parâmetro invalida a leitura em andamento: resposta de versão velha é descartada.
+  const versaoLeitura = useRef(0);
   const [arquivo, setArquivo] = useState<File | null>(null);
   const [xml, setXml] = useState('');
   const [parametros, setParametrosBruto] = useState<ParametrosImportacaoNfe>({
@@ -103,6 +113,7 @@ export function ImportarNfe(props: { onVerMovimentacoes?: () => void }) {
 
   // R2/m4: a prévia foi calculada com os parâmetros de antes; mudar qualquer um exige gerar de novo.
   const setParametros = (p: ParametrosImportacaoNfe) => {
+    versaoLeitura.current += 1;
     setParametrosBruto(p);
     setPrevia(null);
     setResultado(null);
@@ -118,6 +129,7 @@ export function ImportarNfe(props: { onVerMovimentacoes?: () => void }) {
 
   async function ler() {
     if (!arquivo) return;
+    const versao = ++versaoLeitura.current;
     setErro(null);
     setResultado(null);
     try {
@@ -127,6 +139,7 @@ export function ImportarNfe(props: { onVerMovimentacoes?: () => void }) {
       for (let i = 0; i < bytes.length; i += 0x8000) binario += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
       const texto = btoa(binario);
       const p = await lerPrevia.mutateAsync({ arquivo, parametros });
+      if (versao !== versaoLeitura.current) return;
       setXml(texto);
       setPrevia(p);
       setDecisoes(
@@ -140,6 +153,7 @@ export function ImportarNfe(props: { onVerMovimentacoes?: () => void }) {
       setDuplicatas(p.duplicatas.map((d) => ({ ...d })));
       setCategoriaId(p.categoriaFornecedor?.id ?? '');
     } catch (e) {
+      if (versao !== versaoLeitura.current) return;
       setPrevia(null);
       setErro(mensagem(e, 'Não foi possível ler a nota.'));
     }
@@ -150,7 +164,7 @@ export function ImportarNfe(props: { onVerMovimentacoes?: () => void }) {
     [previa, decisoes],
   );
   const lucroInvalido = useMemo(
-    () => !!previa && previa.itens.some((i) => decisoes[i.nItem]?.acao === 'CRIAR' && !(Number((decisoes[i.nItem]?.lucro ?? '').replace(',', '.')) > 0)),
+    () => !!previa && previa.itens.some((i) => decisoes[i.nItem]?.acao === 'CRIAR' && !lucroValido(decisoes[i.nItem]?.lucro ?? '')),
     [previa, decisoes],
   );
   const numeroDup = (v: string) => Number(v.replace(',', '.'));
@@ -224,34 +238,35 @@ export function ImportarNfe(props: { onVerMovimentacoes?: () => void }) {
               data-testid="nfe-arquivo"
               style={{ display: 'none' }}
               onChange={(e) => {
+                versaoLeitura.current += 1;
                 setArquivo(e.target.files?.[0] ?? null);
                 setPrevia(null);
                 setResultado(null);
               }}
             />
-            <Button startIcon={<CloudUpload />} variant="outlined" onClick={() => podeSelecionar.current?.click()}>
+            <Button startIcon={<CloudUpload />} variant="outlined" disabled={lerPrevia.isPending} onClick={() => podeSelecionar.current?.click()}>
               Escolher XML
             </Button>
             <Typography variant="body2" data-testid="nfe-nome-arquivo">
               {arquivo ? arquivo.name : 'Nenhum arquivo'}
             </Typography>
-            <TextField select size="small" label="Quando não casar" value={parametros.casamentoPadrao} sx={{ minWidth: 180 }}
+            <TextField select size="small" label="Quando não casar" value={parametros.casamentoPadrao} disabled={lerPrevia.isPending} sx={{ minWidth: 180 }}
               onChange={(e) => setParametros({ ...parametros, casamentoPadrao: e.target.value as 'CRIAR' | 'IGNORAR' })}>
               <MenuItem value="CRIAR">Criar produto novo</MenuItem>
               <MenuItem value="IGNORAR">Ignorar o item</MenuItem>
             </TextField>
-            <TextField select size="small" label="Produtos existentes" value={parametros.atualizacao} sx={{ minWidth: 260 }}
+            <TextField select size="small" label="Produtos existentes" value={parametros.atualizacao} disabled={lerPrevia.isPending} sx={{ minWidth: 260 }}
               onChange={(e) => setParametros({ ...parametros, atualizacao: e.target.value as AtualizacaoProdutoNfe })}>
               <MenuItem value="CUSTO_E_PRECO">Atualizar custo e recalcular o preço</MenuItem>
               <MenuItem value="SO_CUSTO">Atualizar só o custo</MenuItem>
               <MenuItem value="NENHUM">Não alterar custo nem preço</MenuItem>
             </TextField>
             <FormControlLabel
-              control={<Switch checked={parametros.considerarDesconto} onChange={(e) => setParametros({ ...parametros, considerarDesconto: e.target.checked })} />}
+              control={<Switch checked={parametros.considerarDesconto} disabled={lerPrevia.isPending} onChange={(e) => setParametros({ ...parametros, considerarDesconto: e.target.checked })} />}
               label="Considerar desconto no custo"
             />
             <FormControlLabel
-              control={<Switch checked={parametros.lancarFinanceiro} onChange={(e) => setParametros({ ...parametros, lancarFinanceiro: e.target.checked })} />}
+              control={<Switch checked={parametros.lancarFinanceiro} disabled={lerPrevia.isPending} onChange={(e) => setParametros({ ...parametros, lancarFinanceiro: e.target.checked })} />}
               label="Lançar no financeiro"
             />
             <Button variant="contained" disabled={!arquivo || lerPrevia.isPending} onClick={() => void ler()}>
@@ -378,10 +393,11 @@ export function ImportarNfe(props: { onVerMovimentacoes?: () => void }) {
                               value={d.lucro}
                               sx={{ maxWidth: 160 }}
                               required
-                              error={!(Number(d.lucro.replace(',', '.')) > 0)}
+                              error={!lucroValido(d.lucro)}
+                              inputProps={{ max: 1000 }}
                               helperText={
-                                !(Number(d.lucro.replace(',', '.')) > 0)
-                                  ? 'Informe o lucro padrão (> 0) para calcular o preço de venda'
+                                !lucroValido(d.lucro)
+                                  ? mensagemLucro(d.lucro)
                                   : i.codigoProposto
                                     ? `código ${i.codigoProposto}`
                                     : 'sem código'

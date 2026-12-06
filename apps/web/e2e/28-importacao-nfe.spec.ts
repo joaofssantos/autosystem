@@ -229,3 +229,50 @@ test('R2/m3 — XML em ISO-8859-1 é importado com o acento certo e "Ver movimen
   await page.getByRole('button', { name: 'Ver movimentações do estoque' }).click();
   await expect(page.getByRole('tab', { name: 'Movimentações' })).toHaveAttribute('aria-selected', 'true');
 });
+
+// ====================================================================== RODADA 3
+
+test('R3/m4b — com a prévia em andamento, parâmetros e "Escolher XML" ficam desabilitados e resposta velha é descartada', async ({ page, request }) => {
+  const numero = unico();
+  const xml = montarNfe({
+    numero,
+    cnpjEmitente: cnpj(String(randomInt(100000000000, 899999999999))),
+    cnpjDest: await cnpjDaOficina(request),
+    itens: [{ cProd: `CR-${numero}`, xProd: `Peça corrida ${numero}`, qCom: '1.0000', vUnCom: '50.0000', vProd: '50.00' }],
+  });
+  await loginMock(page);
+  await page.goto('/estoque');
+  await page.getByRole('tab', { name: 'Importar NF-e' }).click();
+  // A prévia demora 2,5 s: dá tempo de mexer na tela enquanto a leitura está pendente.
+  await page.route('**/importacao-nfe/previa*', async (route) => {
+    await new Promise((ok) => setTimeout(ok, 2500));
+    await route.continue();
+  });
+  await page.getByTestId('nfe-arquivo').setInputFiles({ name: `nota-${numero}.xml`, mimeType: 'text/xml', buffer: Buffer.from(xml, 'utf8') });
+  await page.getByRole('button', { name: 'Ler nota' }).click();
+  await expect(page.getByLabel('Considerar desconto no custo')).toBeDisabled();
+  await expect(page.getByLabel('Lançar no financeiro')).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Escolher XML' })).toBeDisabled();
+  // Troca o arquivo "por baixo" (o input escondido) enquanto a leitura está pendente: a resposta velha não pode aparecer.
+  await page.getByTestId('nfe-arquivo').setInputFiles({ name: 'outro.xml', mimeType: 'text/xml', buffer: Buffer.from('<a/>') });
+  await page.waitForTimeout(3500);
+  await expect(page.getByTestId('nfe-previa')).toHaveCount(0);
+  await expect(page.getByTestId('nfe-nome-arquivo')).toHaveText('outro.xml');
+});
+
+test('R3/nit — lucro acima de 1000 é recusado na tela com mensagem clara', async ({ page, request }) => {
+  const numero = unico();
+  const xml = montarNfe({
+    numero,
+    cnpjEmitente: cnpj(String(randomInt(100000000000, 899999999999))),
+    cnpjDest: await cnpjDaOficina(request),
+    itens: [{ cProd: `LM-${numero}`, xProd: `Peça lucro ${numero}`, qCom: '1.0000', vUnCom: '50.0000', vProd: '50.00' }],
+  });
+  await lerNota(page, `nota-${numero}.xml`, Buffer.from(xml, 'utf8'));
+  const campo = page.getByTestId('nfe-item-1').getByLabel('Lucro padrão (%)');
+  await campo.fill('1500');
+  await expect(page.getByTestId('nfe-item-1')).toContainText('no máximo 1000');
+  await expect(page.getByTestId('nfe-confirmar')).toBeDisabled();
+  await campo.fill('1000');
+  await expect(page.getByTestId('nfe-confirmar')).toBeEnabled();
+});
