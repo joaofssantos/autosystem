@@ -160,7 +160,16 @@ export type CategoriaFinanceiraDTO = {
   ativa: boolean;
   /** É a categoria "de comissões" (no máximo uma; só o dono marca). */
   comissao: boolean;
+  /** Marcação estável de sistema (COMISSAO_FUNCIONARIO, FORNECEDOR_PECAS ou IMPOSTOS), ou null. */
+  chaveSistema: string | null;
 };
+
+/** Marcações de sistema que o dono pode ligar/desligar (K1, W2-6). */
+export const CHAVES_CATEGORIA_SISTEMA = ['COMISSAO_FUNCIONARIO', 'FORNECEDOR_PECAS', 'IMPOSTOS'] as const;
+export const MarcaCategoriaSchema = z.object({
+  chave: z.enum(CHAVES_CATEGORIA_SISTEMA, { errorMap: () => ({ message: 'Marcação inválida' }) }),
+  marcada: z.boolean({ required_error: 'Informe se a categoria fica marcada', invalid_type_error: 'Informe se a categoria fica marcada' }),
+});
 
 export type BaixaPagarDTO = {
   id: string;
