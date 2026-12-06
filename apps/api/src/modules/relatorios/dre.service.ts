@@ -58,10 +58,10 @@ export class DreService {
 
         const avisos: DreAvisoDTO[] = [];
         if (aliqServ === null) {
-          avisos.push({ codigo: 'ALIQUOTA_SERVICOS', mensagem: 'Alíquota não configurada para serviços: imposto estimado em R$ 0,00.', link: '/configuracoes' });
+          avisos.push({ codigo: 'ALIQUOTA_SERVICOS', mensagem: 'Alíquota não configurada para serviços: imposto estimado em R$ 0,00.', link: '/configuracoes?aba=operacional' });
         }
         if (aliqPecas === null) {
-          avisos.push({ codigo: 'ALIQUOTA_PECAS', mensagem: 'Alíquota não configurada para peças: imposto estimado em R$ 0,00.', link: '/configuracoes' });
+          avisos.push({ codigo: 'ALIQUOTA_PECAS', mensagem: 'Alíquota não configurada para peças: imposto estimado em R$ 0,00.', link: '/configuracoes?aba=operacional' });
         }
 
         const dia0 = `${q.mes}-01`;
@@ -190,7 +190,7 @@ export class DreService {
           avisos.unshift({
             codigo: 'CATEGORIAS_SEM_GRUPO',
             mensagem: `${semGrupo} categoria(s) sem grupo no DRE: as despesas delas entram em "Sem classificação" (administrativas).`,
-            link: '/financeiro/contas-pagar?categorias=1',
+            link: '/configuracoes?aba=financeiro',
           });
         }
         if (!(await this.haCategoriaComissao(tx))) {
