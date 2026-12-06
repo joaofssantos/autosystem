@@ -321,6 +321,15 @@ describe('permissões e isolamento', () => {
 });
 
 describe('configuração da meta e do início da apuração', () => {
+  it('MANAGER edita só meta e início da apuração; outros campos continuam só do dono; recepção → 403', async () => {
+    const ok = await manager.raw('PUT', '/api/v1/configuracoes', { metaLucroEquipe: 15, inicioApuracao: '2026-01-01' });
+    expect(ok.statusCode, ok.payload).toBe(200);
+    expect((await manager.raw('PUT', '/api/v1/configuracoes', { metaLucroEquipe: 15, nomeOficina: 'Outro' })).statusCode).toBe(403);
+    expect((await manager.raw('PUT', '/api/v1/configuracoes', { nomeOficina: 'Outro' })).statusCode).toBe(403);
+    expect((await recep.raw('PUT', '/api/v1/configuracoes', { metaLucroEquipe: 15 })).statusCode).toBe(403);
+    await owner.call('/api/v1/configuracoes', { metaLucroEquipe: null, inicioApuracao: null }, 'PUT');
+  });
+
   it('valida em português: meta fora de 0–100 e data inexistente → 400', async () => {
     for (const body of [{ metaLucroEquipe: 100 }, { metaLucroEquipe: -1 }, { metaLucroEquipe: 10.123 }, { inicioApuracao: '2026-02-30' }]) {
       const res = await owner.raw('PUT', '/api/v1/configuracoes', body);
