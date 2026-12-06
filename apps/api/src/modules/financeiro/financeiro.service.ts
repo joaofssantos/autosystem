@@ -701,6 +701,13 @@ export class FinanceiroService {
       },
     });
     const porId = new Map(clientes.map((c) => [c.id, c] as const));
+    const cobradas = await this.prisma.interacaoCrm.findMany({
+      where: { tipo: 'COBRANCA', clienteId: { in: clientes.map((c) => c.id) } },
+      orderBy: { createdAt: 'desc' },
+      select: { clienteId: true, createdAt: true, status: true },
+    });
+    const ultimaPorCliente = new Map<string, (typeof cobradas)[number]>();
+    for (const i of cobradas) if (!ultimaPorCliente.has(i.clienteId)) ultimaPorCliente.set(i.clienteId, i);
 
     const data = grupos
       .map((g) => {
@@ -719,6 +726,9 @@ export class FinanceiroService {
             bloqueioInadimplencia: c.bloqueioInadimplencia,
             limiteInadimplencia: fmt(c.limiteInadimplencia),
             bloqueado: c.bloqueioInadimplencia && atrasado.gt(c.limiteInadimplencia),
+            ultimaCobranca: ultimaPorCliente.has(c.id)
+              ? { em: ultimaPorCliente.get(c.id)!.createdAt.toISOString(), status: ultimaPorCliente.get(c.id)!.status }
+              : null,
           } satisfies InadimplenteDTO,
         };
       })

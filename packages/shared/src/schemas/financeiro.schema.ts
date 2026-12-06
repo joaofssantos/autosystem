@@ -260,4 +260,10 @@ export type InadimplenteDTO = {
   limiteInadimplencia: string;
   /** bloqueioInadimplencia && valorAtrasado > limiteInadimplencia. */
   bloqueado: boolean;
+  /** Última cobrança por mensagem (W1-6); null se nunca cobrado. */
+  ultimaCobranca: { em: string; status: 'ENVIADO' | 'ENTREGUE' | 'LIDO' | 'ERRO' } | null;
 };
+
+/** Enviar cobrança (W1-6): `forcar` ignora o intervalo mínimo e só o dono pode usar. */
+export const EnviarCobrancaSchema = z.object({ forcar: z.boolean().optional() });
+export type EnviarCobranca = z.infer<typeof EnviarCobrancaSchema>;

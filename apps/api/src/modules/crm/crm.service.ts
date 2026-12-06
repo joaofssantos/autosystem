@@ -35,6 +35,7 @@ export type ListarInteracoesParams = {
   page: number;
   pageSize: number;
   clienteId?: string;
+  tipo?: string;
   de?: string;
   ate?: string;
 };
@@ -46,6 +47,10 @@ export type AtualizarConfigInput = {
   mensagemAniversario?: string;
   lembreteRevisao?: boolean;
   kmAntecedencia?: number;
+  mensagemCobranca?: string;
+  diasEntreCobrancas?: number;
+  cobrancaAutomatica?: boolean;
+  diasAtrasoMinimo?: number;
 };
 
 export class CrmService {
@@ -266,6 +271,7 @@ export class CrmService {
     const skip = (params.page - 1) * params.pageSize;
     const where: Record<string, unknown> = {};
     if (params.clienteId) where.clienteId = params.clienteId;
+    if (params.tipo) where.tipo = params.tipo;
     if (params.de || params.ate) {
       where.createdAt = {
         ...(params.de ? { gte: new Date(params.de) } : {}),

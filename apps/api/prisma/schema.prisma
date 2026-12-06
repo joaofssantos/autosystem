@@ -688,6 +688,7 @@ enum TipoInteracao {
   ANIVERSARIO
   MANUAL
   PREVENTIVA
+  COBRANCA
 }
 
 enum StatusInteracao {
@@ -708,6 +709,11 @@ model ConfiguracaoCrm {
   // W1-10: lembrete de preventiva por validade.
   diasAntecedenciaPreventiva Int @default(7) @map("dias_antecedencia_preventiva")
   mensagemPreventiva  String   @default("Olá {nome}! A manutenção preventiva ({servico}) do seu {veiculo} está prevista para {data}. Quer agendar?") @map("mensagem_preventiva")
+  // W1-6: cobrança de inadimplentes por mensagem.
+  mensagemCobranca    String   @default("Olá {nome}! Identificamos {parcelas} parcela(s) em atraso, totalizando {valor}, com vencimento mais antigo em {vencimento} ({origem}). Podemos ajudar a regularizar?") @map("mensagem_cobranca")
+  diasEntreCobrancas  Int      @default(7) @map("dias_entre_cobrancas")
+  cobrancaAutomatica  Boolean  @default(false) @map("cobranca_automatica")
+  diasAtrasoMinimo    Int      @default(3) @map("dias_atraso_minimo")
   updatedAt           DateTime @updatedAt @map("updated_at")
 
   @@map("configuracoes_crm")

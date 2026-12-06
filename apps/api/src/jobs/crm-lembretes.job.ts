@@ -4,6 +4,7 @@ import { Queue } from 'bullmq';
 import { redis } from '../lib/redis.js';
 import { registrarRodadaGlobal, type RodadaGlobalJobData } from './agendamento.js';
 import { PreventivaService } from '../modules/preventiva/preventiva.service.js';
+import { CobrancaService } from '../modules/financeiro/cobranca.service.js';
 import { whatsappQueue } from './whatsapp.job.js';
 
 export const crmLembretesQueue = new Queue<RodadaGlobalJobData>('crm-lembretes', { connection: redis });
@@ -75,6 +76,9 @@ export async function verificarLembretesCrm(prisma: PrismaClient, tenantSchema: 
   // 3) Preventivas por validade (W1-10): data prevista − N dias ≤ hoje (SP) ou km previsto − antecedência ≤ km.
   //    Marca LEMBRADA na hora de enfileirar: rodar o job de novo no mesmo dia não reenvia.
   await new PreventivaService(prisma).lembrarVencidas(tenantSchema, agora);
+
+  // 4) Cobrança automática de inadimplentes (W1-6; opcional). Reivindica a interação antes de enfileirar.
+  await new CobrancaService(prisma).cobrarAutomaticas(tenantSchema, agora);
 }
 
 // Diário às 09:00, em todos os tenants.

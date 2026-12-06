@@ -2,6 +2,10 @@ import type { FastifyInstance } from 'fastify';
 
 import { authMiddleware, requirePermission, tenantMiddleware } from '../../middleware/tenant.middleware.js';
 import { invalidateRelatorioCache } from '../relatorios/relatorios.cache.js';
+import { EnviarCobrancaSchema } from '@oficina/shared';
+import { z } from 'zod';
+
+import { CobrancaService } from './cobranca.service.js';
 import { FinanceiroService } from './financeiro.service.js';
 import {
   AtualizarContaBodySchema,
@@ -15,6 +19,8 @@ import {
   ListarTitulosQuerySchemaApi,
   PagamentoParamsSchema,
 } from './financeiro.schema.js';
+
+const ClienteParamsSchema = z.object({ clienteId: z.string().uuid() });
 
 // Financeiro mínimo — specs/financeiro-minimo/spec.md.
 // Pagamento, baixa e estorno mudam o "recebido no período" do relatório financeiro → invalidam o cache.
@@ -105,5 +111,11 @@ export async function financeiroRoutes(app: FastifyInstance) {
   // ---------- Inadimplência ----------
   app.get('/financeiro/inadimplentes', pre('financeiro:read'), async (req) => {
     return new FinanceiroService(req.prisma!).inadimplentes();
+  });
+  // Cobrança por mensagem (W1-6): financeiro:write (mecânico 403); `forcar` só o dono.
+  app.post('/financeiro/inadimplentes/:clienteId/cobrar', pre('financeiro:write'), async (req) => {
+    const { clienteId } = ClienteParamsSchema.parse(req.params);
+    const body = EnviarCobrancaSchema.parse(req.body ?? {});
+    return new CobrancaService(req.prisma!).cobrar(clienteId, body, req.user!, req.tenantSchema!);
   });
 }

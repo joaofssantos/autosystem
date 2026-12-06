@@ -60,6 +60,7 @@ export async function crmRoutes(app: FastifyInstance) {
         page: query.page,
         pageSize: query.pageSize,
         clienteId: query.clienteId,
+        tipo: query.tipo,
         de: query.de,
         ate: query.ate,
       });
