@@ -21,6 +21,7 @@ import type {
   AlocarVagaBody,
   AtualizarGrupoBody,
   AtualizarItemBody,
+  InformarCustoItemBody,
   AtualizarOsBody,
   CriarOsBody,
   GrupoBody,
@@ -586,7 +587,7 @@ export class OsService {
         fornecedorId = null;
         custoUnitario = null;
         if (origemAtual === 'COMPRA_OS') {
-          const id = produtoId ?? data.produtoId ?? null;
+          const id = data.produtoId ?? produtoId ?? null; // o produto enviado vale (mesma validação do POST)
           if (!id) throw new ValidationError('Informe o produto: peça do estoque ou do cliente exige produto');
           const produto = await tx.produto.findFirst({ where: { id, deletedAt: null } });
           if (!produto) throw new NotFoundError('Produto não encontrado');
@@ -647,6 +648,36 @@ export class OsService {
     });
 
     return { data: updated, message: 'Item atualizado', ...avisosDoItem(updated, quem) };
+  }
+
+  /**
+   * W3-A (M-1): informa/corrige o custo de uma peça COMPRA_OS em qualquer status da OS (menos cancelada/excluída).
+   * Custo não entra no total: não recalcula nada, não mexe em estoque, comissão, títulos nem pagamento.
+   */
+  async informarCustoItem(osId: string, itemId: string, data: InformarCustoItemBody, quem: QuemGrava) {
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await travarOs(tx, osId);
+      const os = await tx.ordemServico.findFirst({ where: { id: osId }, select: { status: true, deletedAt: true } });
+      const existing = os && (await tx.osItem.findFirst({ where: { id: itemId, ordemServicoId: osId } }));
+      if (!os || !existing) throw new NotFoundError('Item não encontrado');
+      if (os.deletedAt) throw new BusinessRuleError('OS excluída: o custo não pode ser alterado');
+      if (os.status === 'CANCELADA') throw new BusinessRuleError('OS cancelada: o custo não pode ser alterado');
+      if (existing.tipo !== 'PECA' || existing.origem !== 'COMPRA_OS') {
+        throw new BusinessRuleError('Só a peça comprada para a OS tem custo a informar');
+      }
+      if (data.fornecedorId) await assegurarFornecedor(tx, data.fornecedorId);
+      return tx.osItem.update({
+        where: { id: itemId },
+        data: {
+          custoUnitario: toDecimal(data.custoUnitario),
+          ...(data.fornecedorId !== undefined ? { fornecedorId: data.fornecedorId } : {}),
+          custoInformadoPor: quem.id,
+          custoInformadoEm: new Date(),
+        },
+        include: { fornecedor: FORNECEDOR_ITEM },
+      });
+    });
+    return { data: updated, message: 'Custo informado', ...avisosDoItem(updated, quem) };
   }
 
   async deletarItem(osId: string, itemId: string, quem: QuemGrava) {

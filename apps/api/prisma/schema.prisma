@@ -484,6 +484,9 @@ model OsItem {
   // W3-A: só em COMPRA_OS — fornecedor da compra (opcional) e custo unitário congelado nesta compra (nulo = pendente).
   fornecedorId       String?    @map("fornecedor_id")
   custoUnitario      Decimal?   @map("custo_unitario") @db.Decimal(14, 4)
+  // W3-A (M-1): quem e quando informou/corrigiu o custo pela rota própria (id do usuário).
+  custoInformadoPor  String?    @map("custo_informado_por")
+  custoInformadoEm   DateTime?  @map("custo_informado_em")
   observacoes        String?
   // W1-7: item reprovado fica na OS, mas fora de totais, estoque, comissão e relatórios.
   aprovado           Boolean    @default(true)

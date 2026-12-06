@@ -38,7 +38,7 @@ export const AdicionarItemSchema = z
     produtoId: z.string().uuid().optional(),
     tipoServicoId: z.string().uuid().optional(),
     funcionarioId: z.string().uuid().optional(),
-    descricao: z.string().min(1),
+    descricao: z.string().trim().min(1),
     quantidade: z.number().positive().default(1),
     precoUnitario: z.number().min(0),
     desconto: z.number().min(0).max(1).default(0),

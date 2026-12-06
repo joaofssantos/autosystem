@@ -15,6 +15,7 @@ import {
   AtualizarOsBodySchema,
   CriarOsBodySchema,
   GrupoBodySchema,
+  InformarCustoItemBodySchema,
   ListarOsQuerySchema,
   TransitarStatusBodySchema,
 } from './os.schema.js';
@@ -142,6 +143,21 @@ export async function osRoutes(app: FastifyInstance) {
       const service = new OsService(req.prisma!);
       const res = await service.alternarAprovacaoItem(params.id, params.itemId, body.aprovado, req.user!);
       // Em OS pronta a comissão é regerada.
+      await invalidateRelatorioCache(req.tenantSchema!);
+      return res;
+    },
+  );
+
+  // W3-A (M-1): informar/corrigir o custo da peça comprada em qualquer status (não recalcula total nem mexe em estoque).
+  app.patch(
+    '/os/:id/itens/:itemId/custo',
+    { preHandler: [authMiddleware, tenantMiddleware, requirePermission('custo:ver')] },
+    async (req) => {
+      const params = ItemParamsSchema.parse(req.params);
+      const body = InformarCustoItemBodySchema.parse(req.body);
+      const service = new OsService(req.prisma!);
+      const res = await service.informarCustoItem(params.id, params.itemId, body, req.user!);
+      // O CMV dos relatórios/DRE muda com o custo.
       await invalidateRelatorioCache(req.tenantSchema!);
       return res;
     },

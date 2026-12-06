@@ -55,7 +55,7 @@ export const AtualizarItemBodySchema = z
     produtoId: z.string().uuid().optional(),
     tipoServicoId: z.string().uuid().optional(),
     funcionarioId: z.string().uuid().optional(),
-    descricao: z.string().min(1).optional(),
+    descricao: z.string().trim().min(1).optional(),
     quantidade: z.number().positive().optional(),
     precoUnitario: z.number().min(0).optional(),
     desconto: z.number().min(0).max(1).optional(),
@@ -71,6 +71,13 @@ export const AtualizarItemBodySchema = z
     path: ['origem'],
   });
 export type AtualizarItemBody = z.infer<typeof AtualizarItemBodySchema>;
+
+/** W3-A (M-1): só o custo (e o fornecedor, opcional) de uma peça comprada para a OS. */
+export const InformarCustoItemBodySchema = z.object({
+  custoUnitario: z.number().min(0).max(999_999_999),
+  fornecedorId: z.string().uuid().nullable().optional(),
+});
+export type InformarCustoItemBody = z.infer<typeof InformarCustoItemBodySchema>;
 
 export const TransitarStatusBodySchema = TransitarStatusSchema;
 export type TransitarStatusBody = z.infer<typeof TransitarStatusBodySchema>;
