@@ -12,6 +12,7 @@ import { ForbiddenError } from './errors.js';
  *  - Produto: `precoCompra` (custo) e `lucroPadrao` (lucro/margem sugerido da precificação, W1-12);
  *  - MovimentacaoEstoque: `custo` (também dentro de `movimentacoes` do produto);
  *  - ProdutoFornecedor: `precoUltimo` (último preço pago ao fornecedor);
+ *  - OsItem (W3-A): `custoUnitario` da peça comprada para a OS (o fornecedor — nome — é visível a quem vê a OS);
  *  - Pedido de compra: `total` e `precoUnitario` dos itens (é o que a oficina PAGA) — só nas rotas de pedidos;
  *  - Relatórios (DRE/financeiro/exportação): `custoMercadorias`, `lucroBruto`, `margemPercent`.
  * `precoUnitario` de item de OS/venda é preço de VENDA e fica.
@@ -21,6 +22,7 @@ export const CAMPOS_DE_CUSTO: ReadonlySet<string> = new Set([
   'lucroPadrao',
   'custo',
   'precoUltimo',
+  'custoUnitario',
   'custoMercadorias',
   'lucroBruto',
   'margemPercent',

@@ -1,5 +1,5 @@
 import { Prisma, type PrismaClient, type StatusOs, type TipoOsItem } from '@prisma/client';
-import { buildMeta } from '@oficina/shared';
+import { buildMeta, hasPermission, origemDaPeca, type OrigemPeca, type Role } from '@oficina/shared';
 
 import { BusinessRuleError, ConflictError, NotFoundError, ValidationError } from '../../lib/errors.js';
 import { EstoqueService } from '../estoque/estoque.service.js';
@@ -44,6 +44,24 @@ function computeItemTotal(params: {
   }
   const oneMinusDiscount = toDecimal(1).minus(params.desconto);
   return params.precoUnitario.mul(params.quantidade).mul(oneMinusDiscount);
+}
+
+const FORNECEDOR_ITEM = { select: { id: true, nome: true } } as const;
+
+const veCusto = (quem: QuemGrava) => hasPermission(quem.role as Role, 'custo:ver');
+
+/** W3-A: preço (já com desconto) abaixo do custo da compra → aviso, nunca bloqueio. Só para quem vê custo. */
+function avisosDoItem(item: { origem: OrigemPeca | null; precoUnitario: Prisma.Decimal; desconto: Prisma.Decimal; custoUnitario: Prisma.Decimal | null }, quem: QuemGrava) {
+  if (!veCusto(quem) || item.origem !== 'COMPRA_OS' || item.custoUnitario === null) return {};
+  const precoLiquido = item.precoUnitario.mul(toDecimal(1).minus(item.desconto));
+  if (precoLiquido.gte(item.custoUnitario)) return {};
+  return { avisos: [{ codigo: 'PRECO_ABAIXO_CUSTO', mensagem: 'O preço de venda está abaixo do custo desta peça.' }] };
+}
+
+/** Fornecedor da compra: ativo e do mesmo tenant (a conexão já é do schema do tenant); senão 400. */
+async function assegurarFornecedor(tx: Prisma.TransactionClient, fornecedorId: string) {
+  const f = await tx.fornecedor.findFirst({ where: { id: fornecedorId, deletedAt: null, ativo: true }, select: { id: true } });
+  if (!f) throw new ValidationError('Fornecedor não encontrado ou inativo');
 }
 
 type NextOsNumberResult = { numero: string; seq: number };
@@ -131,7 +149,7 @@ export class OsService {
         cliente: true,
         veiculo: true,
         grupos: { orderBy: { ordem: 'asc' } },
-        itens: { orderBy: { createdAt: 'asc' } },
+        itens: { orderBy: { createdAt: 'asc' }, include: { fornecedor: FORNECEDOR_ITEM } },
         checklist: true,
         alocacoes: { where: { ativa: true }, orderBy: { inicio: 'desc' }, take: 1, include: { vaga: true, funcionario: true } },
       },
@@ -413,13 +431,36 @@ export class OsService {
     const created = await this.prisma.$transaction(async (tx) => {
       await travarOs(tx, osId);
       let precoUnitario = toDecimal(data.precoUnitario);
+      // Peça: `origem` manda; sem ela vale o flag legado. Mão de obra não tem origem.
+      const origem: OrigemPeca | null = data.tipo === 'PECA' ? origemDaPeca(data) : null;
+      if (data.tipo === 'PECA' && origem === null) {
+        throw new ValidationError('origem e fornecidoPeloCliente em contradição');
+      }
+      let custoUnitario: Prisma.Decimal | null = null;
+      let fornecedorId: string | null = null;
 
       if (data.tipo === 'PECA') {
-        if (!data.produtoId) throw new BusinessRuleError('PECA requer produtoId');
-        const produto = await tx.produto.findFirst({ where: { id: data.produtoId, deletedAt: null } });
-        if (!produto) throw new NotFoundError('Produto não encontrado');
-        // SNAPSHOT obrigatório
-        precoUnitario = produto.precoVenda;
+        if (origem === 'COMPRA_OS') {
+          // Peça comprada para esta OS: produto opcional; preço e custo são os da compra; nunca mexe em estoque.
+          if (data.produtoId) {
+            const produto = await tx.produto.findFirst({ where: { id: data.produtoId, deletedAt: null } });
+            if (!produto) throw new NotFoundError('Produto não encontrado');
+          }
+          if (data.fornecedorId) {
+            await assegurarFornecedor(tx, data.fornecedorId);
+            fornecedorId = data.fornecedorId;
+          }
+          if (veCusto(quem)) {
+            if (data.custoUnitario === undefined) throw new ValidationError('Informe o custo unitário da peça comprada');
+            custoUnitario = toDecimal(data.custoUnitario);
+          } // sem custo:ver: o campo é ignorado e o custo fica pendente (nulo) para o dono/gerente preencher
+        } else {
+          if (!data.produtoId) throw new BusinessRuleError('PECA requer produtoId');
+          const produto = await tx.produto.findFirst({ where: { id: data.produtoId, deletedAt: null } });
+          if (!produto) throw new NotFoundError('Produto não encontrado');
+          // SNAPSHOT obrigatório
+          precoUnitario = produto.precoVenda;
+        }
       } else {
         // BUG-003 (decisão: manter tipoServicoId obrigatório — ver specs/modules/05-os/spec-completo.md)
         if (!data.tipoServicoId) {
@@ -431,17 +472,19 @@ export class OsService {
 
       const quantidade = toDecimal(data.quantidade);
       const desconto = toDecimal(data.desconto ?? 0);
+      // `fornecidoPeloCliente` fica sincronizado com a origem (true ⇔ CLIENTE); em mão de obra segue o legado.
+      const fornecidoPeloCliente = origem !== null ? origem === 'CLIENTE' : (data.fornecidoPeloCliente ?? false);
       assegurarDescontoItem(await limitesEfetivos(tx, quem, os.clienteId), {
         tipo: data.tipo,
         desconto,
-        fornecidoPeloCliente: data.fornecidoPeloCliente ?? false,
+        fornecidoPeloCliente,
       });
       const total = computeItemTotal({
         tipo: data.tipo,
         precoUnitario,
         quantidade,
         desconto,
-        fornecidoPeloCliente: data.fornecidoPeloCliente ?? false,
+        fornecidoPeloCliente,
       });
 
       const config = await tx.configuracao.findFirst({ select: { itensNascemAprovados: true } });
@@ -459,17 +502,22 @@ export class OsService {
           precoUnitario,
           desconto,
           total,
-          fornecidoPeloCliente: data.fornecidoPeloCliente ?? false,
+          fornecidoPeloCliente,
+          origem,
+          fornecedorId,
+          custoUnitario,
           observacoes: data.observacoes ?? null,
           aprovado: config?.itensNascemAprovados ?? true,
         },
+        include: { fornecedor: FORNECEDOR_ITEM },
       }));
 
       await this.recalcularTotais(osId, tx);
       return item;
     });
 
-    return { data: created, message: 'Item adicionado' };
+    return { data: created, message: 'Item adicionado', ...avisosDoItem(created, quem) };
+
   }
 
   async atualizarItem(osId: string, itemId: string, data: AtualizarItemBody, quem: QuemGrava) {
@@ -494,10 +542,68 @@ export class OsService {
         precoUnitario = toDecimal(data.precoUnitario);
       }
 
+      // W3-A: origem (só peça). `origem` manda; o flag legado sozinho: true → CLIENTE; false tira de CLIENTE.
+      // A baixa de estoque só acontece na entrega (transitarStatus) e depois dela os itens não editam mais
+      // (recalcularTotais → assegurarTotalEditavel): trocar a origem antes disso nunca deixa movimentação órfã.
+      if (existing.tipo !== 'PECA' && data.origem !== undefined) throw new ValidationError('Origem só vale para peça');
+      const origemAtual = existing.origem as OrigemPeca | null;
+      let origem: OrigemPeca | null = origemAtual;
+      if (existing.tipo === 'PECA') {
+        if (data.origem !== undefined) origem = data.origem;
+        else if (data.fornecidoPeloCliente === true) origem = 'CLIENTE';
+        else if (data.fornecidoPeloCliente === false && origemAtual === 'CLIENTE') origem = 'ESTOQUE';
+      }
+      const trocou = origem !== origemAtual;
+      let produtoId = existing.produtoId;
+      let fornecedorId = existing.fornecedorId;
+      let custoUnitario = existing.custoUnitario;
+      const dadosCompra = data.fornecedorId !== undefined || data.custoUnitario !== undefined;
+
+      if (origem !== 'COMPRA_OS' && dadosCompra) {
+        throw new ValidationError('Fornecedor e custo só valem para peça comprada para a OS');
+      }
+      if (origem === 'COMPRA_OS') {
+        if (data.produtoId !== undefined) {
+          const produto = await tx.produto.findFirst({ where: { id: data.produtoId, deletedAt: null } });
+          if (!produto) throw new NotFoundError('Produto não encontrado');
+          produtoId = data.produtoId;
+        }
+        if (data.fornecedorId !== undefined) {
+          if (data.fornecedorId !== null) await assegurarFornecedor(tx, data.fornecedorId);
+          fornecedorId = data.fornecedorId;
+        }
+        if (veCusto(quem)) {
+          if (data.custoUnitario !== undefined) custoUnitario = toDecimal(data.custoUnitario);
+          else if (trocou) throw new ValidationError('Informe o custo unitário da peça comprada');
+        } else if (trocou) {
+          custoUnitario = null; // quem não vê custo deixa o custo pendente
+        } // sem custo:ver e sem troca: o custo que o dono informou não é tocado
+        const preco = data.precoUnitario !== undefined ? toDecimal(data.precoUnitario) : existing.precoUnitario;
+        if (!preco.gt(0)) throw new ValidationError('Informe o preço unitário da peça comprada (maior que zero)');
+        precoUnitario = preco;
+      } else if (trocou) {
+        // Saiu de COMPRA_OS (ou foi de/para CLIENTE): fornecedor e custo da compra desfeita saem do item.
+        fornecedorId = null;
+        custoUnitario = null;
+        if (origemAtual === 'COMPRA_OS') {
+          const id = produtoId ?? data.produtoId ?? null;
+          if (!id) throw new ValidationError('Informe o produto: peça do estoque ou do cliente exige produto');
+          const produto = await tx.produto.findFirst({ where: { id, deletedAt: null } });
+          if (!produto) throw new NotFoundError('Produto não encontrado');
+          produtoId = id;
+          // ESTOQUE volta ao preço do produto (snapshot); CLIENTE fica sem valor de qualquer forma.
+          if (origem === 'ESTOQUE') precoUnitario = produto.precoVenda;
+        }
+      }
+
       const quantidade = data.quantidade !== undefined ? toDecimal(data.quantidade) : existing.quantidade;
       const desconto = data.desconto !== undefined ? toDecimal(data.desconto) : existing.desconto;
       const fornecidoPeloCliente =
-        data.fornecidoPeloCliente !== undefined ? data.fornecidoPeloCliente : existing.fornecidoPeloCliente;
+        existing.tipo === 'PECA'
+          ? origem === 'CLIENTE'
+          : data.fornecidoPeloCliente !== undefined
+            ? data.fornecidoPeloCliente
+            : existing.fornecidoPeloCliente;
 
       // Checa quando o desconto muda ou a peça passa a ser cobrada.
       const passaASerCobrada = existing.tipo === 'PECA' && existing.fornecidoPeloCliente && !fornecidoPeloCliente;
@@ -527,17 +633,20 @@ export class OsService {
           ...(data.quantidade !== undefined ? { quantidade } : {}),
           ...(precoUnitario ? { precoUnitario } : {}),
           ...(data.desconto !== undefined ? { desconto } : {}),
-          ...(data.fornecidoPeloCliente !== undefined ? { fornecidoPeloCliente } : {}),
+          ...(existing.tipo === 'PECA'
+            ? { origem, fornecidoPeloCliente, produtoId, fornecedorId, custoUnitario }
+            : data.fornecidoPeloCliente !== undefined ? { fornecidoPeloCliente } : {}),
           ...(data.observacoes !== undefined ? { observacoes: data.observacoes ?? null } : {}),
           total,
         },
+        include: { fornecedor: FORNECEDOR_ITEM },
       }));
 
       await this.recalcularTotais(osId, tx);
       return item;
     });
 
-    return { data: updated, message: 'Item atualizado' };
+    return { data: updated, message: 'Item atualizado', ...avisosDoItem(updated, quem) };
   }
 
   async deletarItem(osId: string, itemId: string, quem: QuemGrava) {
@@ -736,7 +845,8 @@ export class OsService {
 
         // 3) Baixar estoque das peças (via EstoqueService)
         const estoque = new EstoqueService(tx);
-        const pecas = itens.filter((i) => i.tipo === 'PECA' && !i.fornecidoPeloCliente && i.produtoId);
+        // Só origem ESTOQUE baixa estoque; COMPRA_OS e CLIENTE nunca (sem checagem de saldo).
+        const pecas = itens.filter((i) => i.tipo === 'PECA' && i.origem === 'ESTOQUE' && i.produtoId);
         // Custo unitário vigente de cada produto no momento da baixa — alimenta o CMV da DRE e do
         // relatório financeiro (SUM(custo * quantidade) das saídas com os_id).
         const custos = new Map(

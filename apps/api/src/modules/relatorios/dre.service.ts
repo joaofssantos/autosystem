@@ -12,6 +12,7 @@ import { ValidationError } from '../../lib/errors.js';
 import { brl, centavos, dec, deDate, fmt, FUSO_OFICINA, hoje as hojeSP } from '../financeiro/financeiro.money.js';
 import { CHAVE_COMISSAO, CHAVE_FORNECEDOR_PECAS, CHAVE_IMPOSTOS } from '../financeiro/financeiro.seed.js';
 import { recebidoNoPeriodo } from '../financeiro/visao.service.js';
+import { comprasOsSemCustoSql, custoCompraOsSql } from './cmv-compra-os.js';
 
 // DRE por categoria (W2-7, j-20261206-u2). Mês civil em America/Sao_Paulo; agregações no SQL e Decimal até a resposta.
 // Cada linha é arredondada para centavos UMA vez e os totais somam as linhas já arredondadas: o fechamento
@@ -35,6 +36,9 @@ const proximoMes = (mes: string) => {
 
 /** Instante gravado em `timestamp` sem fuso (UTC) → horário local de São Paulo. */
 const local = (col: Prisma.Sql) => Prisma.sql`((${col} AT TIME ZONE 'UTC') AT TIME ZONE ${FUSO_OFICINA})`;
+/** Data (local) dentro de [ini, fim). */
+const noMes = (quando: Prisma.Sql, ini: string, fim: string) =>
+  Prisma.sql`${local(quando)} >= ${ini}::timestamp AND ${local(quando)} < ${fim}::timestamp`;
 
 /** Soma `a` e `b` em centavos exatos (cada parcela já arredondada). */
 const soma = (xs: D[]) => xs.reduce((acc, x) => acc.add(x), ZERO);
@@ -99,6 +103,15 @@ export class DreService {
           dedExtra = [['ded.descontos', 'Descontos concedidos', centavos(r.descontos)]];
           cs = centavos(await this.comissoesGeradas(tx, ini, fim));
           mv = centavos(await this.cmv(tx, ini, fim));
+          // W3-A: peça comprada para a OS sem custo informado entra com 0 no CMV; avisa o dono/gerente.
+          const semCusto = await this.comprasOsSemCusto(tx, ini, fim);
+          if (semCusto > 0) {
+            avisos.push({
+              codigo: 'CUSTO_COMPRA_OS_PENDENTE',
+              mensagem: `${semCusto} item(ns) de peça comprada para a OS sem custo informado: entram com custo R$ 0,00 no CMV. Informe o custo na OS.`,
+              link: '/os',
+            });
+          }
           // K1 (W2-6): compra de peça (FORNECEDOR_PECAS) fica fora — o CMV já cobre. Imposto pago (IMPOSTOS) fica fora
           // quando há alíquota (o estimado cobre); sem alíquota entra nas deduções como imposto real.
           const compras = await this.somaCompetenciaPorChave(tx, CHAVE_FORNECEDOR_PECAS, dia0, dia1);
@@ -290,7 +303,7 @@ export class DreService {
     return dec(r!.total.toString());
   }
 
-  /** CMV (J2): custo das saídas pela data de faturamento/entrega da OS e de finalização da venda, nunca a da baixa de estoque. */
+  /** CMV (J2): custo das saídas pela data de faturamento/entrega da OS e de finalização da venda, nunca a da baixa de estoque. Mais o custo das peças COMPRA_OS (W3-A, cmv-compra-os.ts). */
   private async cmv(tx: Tx, ini: string, fim: string): Promise<D> {
     const quando = local(Prisma.sql`COALESCE(o.faturada_em, o.entregue_em)`);
     const [os] = await tx.$queryRaw<Array<{ total: D }>>(Prisma.sql`
@@ -306,7 +319,18 @@ export class DreService {
         JOIN vendas v ON v.id = m.venda_id
        WHERE m.tipo = 'SAIDA' AND v.situacao = 'FINALIZADA' AND v.deleted_at IS NULL
          AND ${local(Prisma.sql`v.finalizada_em`)} >= ${ini}::timestamp AND ${local(Prisma.sql`v.finalizada_em`)} < ${fim}::timestamp`);
-    return dec(os!.total.toString()).add(dec(vd!.total.toString()));
+    const [co] = await tx.$queryRaw<Array<{ total: D }>>(
+      Prisma.sql`SELECT (${custoCompraOsSql((q) => noMes(q, ini, fim))}) AS total`,
+    );
+    return dec(os!.total.toString()).add(dec(vd!.total.toString())).add(dec(co!.total.toString()));
+  }
+
+  /** Itens de peça comprada para a OS sem custo informado no mês (CMV conta 0 para eles). */
+  private async comprasOsSemCusto(tx: Tx, ini: string, fim: string): Promise<number> {
+    const [r] = await tx.$queryRaw<Array<{ n: bigint }>>(
+      Prisma.sql`SELECT (${comprasOsSemCustoSql((q) => noMes(q, ini, fim))}) AS n`,
+    );
+    return Number(r?.n ?? 0);
   }
 
   /** Contas a pagar (não canceladas) com competência no mês, por categoria; as de sistema (comissões, compra de peças, impostos) ficam de fora. */

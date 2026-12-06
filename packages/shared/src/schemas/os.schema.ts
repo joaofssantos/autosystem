@@ -16,6 +16,21 @@ export const CriarOsSchema = z.object({
 export type CriarOsInput = z.input<typeof CriarOsSchema>;
 export type CriarOs = z.infer<typeof CriarOsSchema>;
 
+/** W3-A: de onde vem a peça do item de OS. ESTOQUE baixa na entrega; COMPRA_OS e CLIENTE nunca mexem em estoque. */
+export const ORIGENS_PECA = ['ESTOQUE', 'COMPRA_OS', 'CLIENTE'] as const;
+export const OrigemPecaSchema = z.enum(ORIGENS_PECA);
+export type OrigemPeca = z.infer<typeof OrigemPecaSchema>;
+
+/**
+ * Origem efetiva de uma peça a partir do que a API recebeu: `origem` manda; sem ela vale o flag legado
+ * `fornecidoPeloCliente` (true → CLIENTE; ausente/false → ESTOQUE). `null` quando os dois se contradizem.
+ */
+export function origemDaPeca(i: { origem?: OrigemPeca | undefined; fornecidoPeloCliente?: boolean | undefined }): OrigemPeca | null {
+  if (i.origem === undefined) return i.fornecidoPeloCliente ? 'CLIENTE' : 'ESTOQUE';
+  if (i.fornecidoPeloCliente !== undefined && (i.origem === 'CLIENTE') !== i.fornecidoPeloCliente) return null;
+  return i.origem;
+}
+
 export const AdicionarItemSchema = z
   .object({
     grupoId: z.string().uuid().optional(),
@@ -27,11 +42,33 @@ export const AdicionarItemSchema = z
     quantidade: z.number().positive().default(1),
     precoUnitario: z.number().min(0),
     desconto: z.number().min(0).max(1).default(0),
-    fornecidoPeloCliente: z.boolean().default(false),
+    /** Legado: sincronizado com `origem` (true ⇔ CLIENTE). Sem `origem`, true vira CLIENTE. */
+    fornecidoPeloCliente: z.boolean().optional(),
+    /** W3-A: só peça. Sem informar: ESTOQUE (ou CLIENTE se o flag legado vier true). */
+    origem: OrigemPecaSchema.optional(),
+    /** W3-A: só COMPRA_OS — fornecedor da compra (opcional). */
+    fornecedorId: z.string().uuid().optional(),
+    /** W3-A: só COMPRA_OS — custo desta compra (quem não vê custo não informa: fica pendente). */
+    custoUnitario: z.number().min(0).max(999_999_999).optional(),
     observacoes: z.string().optional(),
   })
-  .refine((d) => (d.tipo === 'PECA' ? Boolean(d.produtoId) : true), {
-    message: 'PECA requer produtoId',
+  .superRefine((d, ctx) => {
+    const erro = (message: string, path: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: [path] });
+    if (d.tipo !== 'PECA') {
+      if (d.origem !== undefined) erro('Origem só vale para peça', 'origem');
+      if (d.fornecedorId !== undefined) erro('Fornecedor só vale para peça comprada para a OS', 'fornecedorId');
+      if (d.custoUnitario !== undefined) erro('Custo só vale para peça comprada para a OS', 'custoUnitario');
+      return;
+    }
+    const origem = origemDaPeca(d);
+    if (origem === null) return erro('origem e fornecidoPeloCliente em contradição', 'origem');
+    if (origem === 'COMPRA_OS') {
+      if (!(d.precoUnitario > 0)) erro('Informe o preço unitário da peça comprada (maior que zero)', 'precoUnitario');
+      return;
+    }
+    if (!d.produtoId) erro('PECA requer produtoId', 'produtoId');
+    if (d.fornecedorId !== undefined) erro('Fornecedor só vale para peça comprada para a OS', 'fornecedorId');
+    if (d.custoUnitario !== undefined) erro('Custo só vale para peça comprada para a OS', 'custoUnitario');
   });
 
 export type AdicionarItemInput = z.input<typeof AdicionarItemSchema>;
