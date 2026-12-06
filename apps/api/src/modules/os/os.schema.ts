@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AdicionarItemSchema, CriarOsSchema, PaginationSchema, TransitarStatusSchema } from '@oficina/shared';
+import { AdicionarItemSchema, CriarOsSchema, OrigemPecaSchema, PaginationSchema, TransitarStatusSchema, origemDaPeca } from '@oficina/shared';
 
 export const ListarOsQuerySchema = PaginationSchema.extend({
   status: z
@@ -48,20 +48,36 @@ export type AtualizarGrupoBody = z.infer<typeof AtualizarGrupoBodySchema>;
 export const AdicionarItemBodySchema = AdicionarItemSchema;
 export type AdicionarItemBody = z.infer<typeof AdicionarItemBodySchema>;
 
-export const AtualizarItemBodySchema = z.object({
-  grupoId: z.string().uuid().optional(),
-  tipo: z.enum(['PECA', 'MAO_OBRA']).optional(),
-  produtoId: z.string().uuid().optional(),
-  tipoServicoId: z.string().uuid().optional(),
-  funcionarioId: z.string().uuid().optional(),
-  descricao: z.string().min(1).optional(),
-  quantidade: z.number().positive().optional(),
-  precoUnitario: z.number().min(0).optional(),
-  desconto: z.number().min(0).max(1).optional(),
-  fornecidoPeloCliente: z.boolean().optional(),
-  observacoes: z.string().optional(),
-});
+export const AtualizarItemBodySchema = z
+  .object({
+    grupoId: z.string().uuid().optional(),
+    tipo: z.enum(['PECA', 'MAO_OBRA']).optional(),
+    produtoId: z.string().uuid().optional(),
+    tipoServicoId: z.string().uuid().optional(),
+    funcionarioId: z.string().uuid().optional(),
+    descricao: z.string().trim().min(1).optional(),
+    quantidade: z.number().positive().optional(),
+    precoUnitario: z.number().min(0).optional(),
+    desconto: z.number().min(0).max(1).optional(),
+    fornecidoPeloCliente: z.boolean().optional(),
+    // W3-A: troca de origem e dados da compra (COMPRA_OS). `fornecedorId: null` tira o fornecedor.
+    origem: OrigemPecaSchema.optional(),
+    fornecedorId: z.string().uuid().nullable().optional(),
+    custoUnitario: z.number().min(0).max(999_999_999).optional(),
+    observacoes: z.string().optional(),
+  })
+  .refine((d) => d.origem === undefined || origemDaPeca(d) !== null, {
+    message: 'origem e fornecidoPeloCliente em contradição',
+    path: ['origem'],
+  });
 export type AtualizarItemBody = z.infer<typeof AtualizarItemBodySchema>;
+
+/** W3-A (M-1): só o custo (e o fornecedor, opcional) de uma peça comprada para a OS. */
+export const InformarCustoItemBodySchema = z.object({
+  custoUnitario: z.number().min(0).max(999_999_999),
+  fornecedorId: z.string().uuid().nullable().optional(),
+});
+export type InformarCustoItemBody = z.infer<typeof InformarCustoItemBodySchema>;
 
 export const TransitarStatusBodySchema = TransitarStatusSchema;
 export type TransitarStatusBody = z.infer<typeof TransitarStatusBodySchema>;

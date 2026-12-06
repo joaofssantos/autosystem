@@ -132,6 +132,7 @@ model Fornecedor {
   pedidos  PedidoCompra[]
   despesas DespesaLancamento[]
   importacoesNfe ImportacaoNfe[]
+  osItens  OsItem[]
 
   @@map("fornecedores")
 }
@@ -478,6 +479,14 @@ model OsItem {
   desconto           Decimal    @default(0)
   total              Decimal
   fornecidoPeloCliente Boolean  @default(false) @map("fornecido_pelo_cliente")
+  // W3-A: origem da peça (nula em mão de obra). `fornecidoPeloCliente` segue sincronizado (= origem == CLIENTE).
+  origem             OrigemPeca?
+  // W3-A: só em COMPRA_OS — fornecedor da compra (opcional) e custo unitário congelado nesta compra (nulo = pendente).
+  fornecedorId       String?    @map("fornecedor_id")
+  custoUnitario      Decimal?   @map("custo_unitario") @db.Decimal(14, 4)
+  // W3-A (M-1): quem e quando informou/corrigiu o custo pela rota própria (id do usuário).
+  custoInformadoPor  String?    @map("custo_informado_por")
+  custoInformadoEm   DateTime?  @map("custo_informado_em")
   observacoes        String?
   // W1-7: item reprovado fica na OS, mas fora de totais, estoque, comissão e relatórios.
   aprovado           Boolean    @default(true)
@@ -491,15 +500,24 @@ model OsItem {
   produto       Produto?     @relation(fields: [produtoId], references: [id])
   tipoServico   TipoServico? @relation(fields: [tipoServicoId], references: [id])
   funcionario   Funcionario? @relation(fields: [funcionarioId], references: [id])
+  fornecedor    Fornecedor?  @relation(fields: [fornecedorId], references: [id], onDelete: Restrict)
   comissoes     Comissao[]
   preventiva    Preventiva?
 
+  @@index([fornecedorId])
   @@map("os_itens")
 }
 
 enum TipoOsItem {
   PECA
   MAO_OBRA
+}
+
+// W3-A: de onde vem a peça do item de OS. ESTOQUE baixa na entrega; COMPRA_OS e CLIENTE nunca mexem em estoque.
+enum OrigemPeca {
+  ESTOQUE
+  COMPRA_OS
+  CLIENTE
 }
 
 model Comissao {
