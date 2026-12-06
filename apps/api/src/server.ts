@@ -8,6 +8,7 @@ import { ZodError } from 'zod';
 import { BusinessRuleError, ConflictError, ForbiddenError, TooManyRequestsError, NotFoundError, ValidationError } from './lib/errors.js';
 import { env } from './lib/env.js';
 import { TenantInvalidoError } from './lib/prisma-tenant.js';
+import { registrarRemocaoDeCusto } from './lib/custo.js';
 import { registrarLiberacaoTenant } from './middleware/tenant.middleware.js';
 import { clientesRoutes } from './modules/clientes/clientes.routes.js';
 import { veiculosRoutes } from './modules/veiculos/veiculos.routes.js';
@@ -59,6 +60,8 @@ await app.register(rateLimit, { max: env.RATE_LIMIT_MAX, timeWindow: '1 minute' 
 
 // Devolve ao cache o cliente do tenant reservado pela requisição (ver vincularTenant).
 registrarLiberacaoTenant(app);
+// W2-9: quem não tem `custo:ver` nunca recebe custo/margem (remoção na API, não só na tela).
+registrarRemocaoDeCusto(app);
 
 app.setErrorHandler((err, req, reply) => {
   // H2: corpo JSON malformado/vazio (erro de parse do Fastify) é erro do cliente, não 500.

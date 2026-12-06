@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import { authMiddleware, requirePermission, tenantMiddleware } from '../../middleware/tenant.middleware.js';
+import { assegurarGravarCusto } from '../../lib/custo.js';
 import { EstoqueService } from './estoque.service.js';
 import {
   AtualizarPedidoBodySchema,
@@ -49,6 +50,7 @@ export async function estoqueRoutes(app: FastifyInstance) {
           'POST /estoque/produtos: campo "estoque" enviado no payload foi ignorado — produto é sempre criado com estoque=0; use POST /estoque/movimentacoes (tipo ENTRADA) para dar entrada inicial.',
         );
       }
+      assegurarGravarCusto(req.user!.role, req.body);
       const body = CriarProdutoBodySchema.parse(req.body);
       const service = new EstoqueService(req.prisma!);
       return service.criarProduto(body, req.user!.id);
@@ -70,6 +72,7 @@ export async function estoqueRoutes(app: FastifyInstance) {
     { preHandler: [authMiddleware, tenantMiddleware, requirePermission('estoque:write')] },
     async (req) => {
       const params = IdParamsSchema.parse(req.params);
+      assegurarGravarCusto(req.user!.role, req.body);
       const body = AtualizarProdutoBodySchema.parse(req.body);
       const service = new EstoqueService(req.prisma!);
       return service.atualizarProduto(params.id, body, req.user!.id);
@@ -100,6 +103,7 @@ export async function estoqueRoutes(app: FastifyInstance) {
     '/estoque/movimentacoes',
     { preHandler: [authMiddleware, tenantMiddleware, requirePermission('estoque:write')] },
     async (req) => {
+      assegurarGravarCusto(req.user!.role, req.body);
       const body = RegistrarMovimentacaoBodySchema.parse(req.body);
       const service = new EstoqueService(req.prisma!);
       return service.registrarMovimentacao(body, req.user!.id);
