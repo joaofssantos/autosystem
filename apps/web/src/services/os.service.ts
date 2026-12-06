@@ -171,6 +171,12 @@ export async function alternarAprovacaoItem(osId: string, itemId: string, aprova
   return res.data;
 }
 
+/** W3-A (M-1): informa/corrige o custo da peça comprada em qualquer status da OS (só quem vê custo). */
+export async function informarCustoItem(osId: string, itemId: string, body: { custoUnitario: number; fornecedorId?: string | null }) {
+  const res = await api.patch<ApiMutationResponse<OsItemRow>>(`/api/v1/os/${osId}/itens/${itemId}/custo`, body);
+  return res.data;
+}
+
 export type ClienteOption = { id: string; nome: string; documento?: string | null };
 export async function buscarClientes(params: { search?: string }) {
   const res = await api.get<ApiListResponse<ClienteOption>>('/api/v1/clientes', {

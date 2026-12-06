@@ -11,6 +11,7 @@ import {
   deletarItem,
   estornarFaturamento,
   faturarOs,
+  informarCustoItem,
   listarOs,
   transitarStatus,
   atualizarOs,
@@ -104,6 +105,17 @@ export function useAlternarAprovacaoItem() {
         qc.invalidateQueries({ queryKey: ['os', 'list'] }),
         qc.invalidateQueries({ queryKey: keys.item(input.osId) }),
       ]);
+    },
+  });
+}
+
+export function useInformarCustoItem() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ osId, itemId, ...body }: { osId: string; itemId: string; custoUnitario: number; fornecedorId?: string | null }) =>
+      informarCustoItem(osId, itemId, body),
+    onSuccess: async (_res, input) => {
+      await qc.invalidateQueries({ queryKey: keys.item(input.osId) });
     },
   });
 }

@@ -1,4 +1,5 @@
 import { Check, Delete, ExpandMore, ThumbDownOffAlt } from '@mui/icons-material';
+import { useState } from 'react';
 import {
   Accordion,
   AccordionDetails,
@@ -16,6 +17,8 @@ import type { OsDetalhe, OsGrupoRow, OsItemRow } from '../../../services/os.serv
 import { useCan } from '../../../lib/permissions.js';
 import { useAlternarAprovacaoItem, useDeletarGrupo, useDeletarItem } from '../../../hooks/useOs.js';
 import { apiErrorMessage } from '../../../lib/errors.js';
+import { formatBRLCusto } from '../../../lib/money.js';
+import { InformarCustoDialog } from './InformarCustoDialog.js';
 
 function toNumber(v: string | number | null | undefined) {
   if (typeof v === 'number') return v;
@@ -26,7 +29,8 @@ function toNumber(v: string | number | null | undefined) {
   return 0;
 }
 
-function ItemRow(props: { osId: string; item: OsItemRow }) {
+function ItemRow(props: { osId: string; osStatus: string; item: OsItemRow }) {
+  const [informandoCusto, setInformandoCusto] = useState(false);
   const podeVerCusto = useCan('custo:ver');
   const deletarItem = useDeletarItem();
   const alternar = useAlternarAprovacaoItem();
@@ -35,6 +39,9 @@ function ItemRow(props: { osId: string; item: OsItemRow }) {
   const riscado = aprovado ? 'none' : 'line-through';
   const erro = (alternar.error as { response?: { data?: { error?: { message?: string } } } } | null)?.response?.data?.error
     ?.message;
+
+  // Custo pode ser informado/corrigido em qualquer status (menos OS cancelada) por quem vê custo.
+  const podeInformarCusto = podeVerCusto && props.item.origem === 'COMPRA_OS' && props.osStatus !== 'CANCELADA';
 
   return (
     <Box data-testid={`os-item-${props.item.id}`}>
@@ -68,13 +75,18 @@ function ItemRow(props: { osId: string; item: OsItemRow }) {
         <Typography variant="caption" color="text.secondary">
           Qtd {toNumber(props.item.quantidade)} · Unit R$ {toNumber(props.item.precoUnitario).toFixed(2)} · Desc {toNumber(props.item.desconto) * 100}%
           {podeVerCusto && props.item.origem === 'COMPRA_OS' && props.item.custoUnitario != null
-            ? ` · Custo R$ ${toNumber(props.item.custoUnitario).toFixed(2)}`
+            ? ` · Custo ${formatBRLCusto(toNumber(props.item.custoUnitario))}`
             : ''}
         </Typography>
       </Box>
       <Typography fontWeight={900} sx={{ textDecoration: riscado, color: aprovado ? 'inherit' : 'text.disabled' }}>
         R$ {toNumber(props.item.total).toFixed(2)}
       </Typography>
+      {podeInformarCusto ? (
+        <Button size="small" variant="outlined" data-testid="item-informar-custo" onClick={() => setInformandoCusto(true)}>
+          Informar custo
+        </Button>
+      ) : null}
       <Button
         size="small"
         color={aprovado ? 'warning' : 'success'}
@@ -99,11 +111,14 @@ function ItemRow(props: { osId: string; item: OsItemRow }) {
         Remover
       </Button>
     </Stack>
+    {podeInformarCusto ? (
+      <InformarCustoDialog open={informandoCusto} onClose={() => setInformandoCusto(false)} osId={props.osId} item={props.item} />
+    ) : null}
     </Box>
   );
 }
 
-function GrupoSection(props: { osId: string; grupo: OsGrupoRow; itens: OsItemRow[] }) {
+function GrupoSection(props: { osId: string; osStatus: string; grupo: OsGrupoRow; itens: OsItemRow[] }) {
   const deletarGrupo = useDeletarGrupo();
   const subtotal = toNumber(props.grupo.subtotal);
 
@@ -134,7 +149,7 @@ function GrupoSection(props: { osId: string; grupo: OsGrupoRow; itens: OsItemRow
         {props.itens.length === 0 ? <Alert severity="info">Sem itens neste grupo.</Alert> : null}
         {props.itens.map((i) => (
           <Box key={i.id}>
-            <ItemRow osId={props.osId} item={i} />
+            <ItemRow osId={props.osId} osStatus={props.osStatus} item={i} />
             <Divider />
           </Box>
         ))}
@@ -162,13 +177,14 @@ export function OsGrupoAccordion(props: { os: OsDetalhe }) {
       {itensSemGrupo.length ? (
         <GrupoSection
           osId={props.os.id}
+          osStatus={props.os.status}
           grupo={{ id: 'sem-grupo', ordemServicoId: props.os.id, nome: 'Itens', ordem: -1, subtotal: itensSemGrupo.reduce((s, i) => s + (i.aprovado ? toNumber(i.total) : 0), 0) }}
           itens={itensSemGrupo}
         />
       ) : null}
 
       {grupos.map((g) => (
-        <GrupoSection key={g.id} osId={props.os.id} grupo={g} itens={itens.filter((i) => i.grupoId === g.id)} />
+        <GrupoSection key={g.id} osId={props.os.id} osStatus={props.os.status} grupo={g} itens={itens.filter((i) => i.grupoId === g.id)} />
       ))}
     </Stack>
   );

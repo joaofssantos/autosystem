@@ -69,7 +69,7 @@ test.describe('Peça comprada para a OS', () => {
     const chip = page.getByTestId('item-origem').filter({ hasText: 'Comprada para esta OS' });
     await expect(chip).toBeVisible();
     await expect(chip).toContainText(nomeFornecedor);
-    await expect(page.getByText('Custo R$ 150.00')).toBeVisible();
+    await expect(page.getByText(/Custo R\$\s150,00/)).toBeVisible();
     await expect(page.getByTestId('aviso-custo-pendente')).toHaveCount(0);
     await page.screenshot({ path: `${SHOTS}/29-compra-os-lista.png` });
 
@@ -98,5 +98,46 @@ test.describe('Peça comprada para a OS', () => {
     await expect(page.getByTestId('item-custo-pendente')).toBeVisible();
     await expect(page.getByTestId('aviso-custo-pendente')).toContainText('pendente em 1 item');
     await page.screenshot({ path: `${SHOTS}/29-compra-os-custo-pendente.png` });
+  });
+
+  test('M-1: OS entregue com custo pendente → "Informar custo" → o chip some; custo com 4 casas; fornecedor inativo não aparece', async ({ page, request }) => {
+    test.skip(!CHAVE, 'precisa de E2E_CLERK_PRIVATE_KEY_FILE (token da recepção)');
+    const os = await criarOs(request);
+    const ativo = `Fornecedor ativo e2e ${randomInt(0, 1e8)}`;
+    const inativo = `Fornecedor inativo e2e ${randomInt(0, 1e8)}`;
+    await enviar(request, '/api/v1/fornecedores', { nome: ativo });
+    const f = await enviar<{ id: string }>(request, '/api/v1/fornecedores', { nome: inativo });
+    await enviar(request, `/api/v1/fornecedores/${f.id}`, { ativo: false }, 'PUT');
+    const res = await request.fetch(`${API}/api/v1/os/${os.id}/itens`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokenDe(`e2e-recep-${randomInt(0, 1e8)}`, 'receptionist')}` },
+      data: { tipo: 'PECA', origem: 'COMPRA_OS', descricao: 'Comprada e entregue e2e', quantidade: 1, precoUnitario: 90 },
+    });
+    expect(res.ok(), await res.text()).toBeTruthy();
+    for (const novoStatus of ['EM_EXECUCAO', 'PRONTA', 'ENTREGUE']) {
+      await enviar(request, `/api/v1/os/${os.id}/status`, { novoStatus, ...(novoStatus === 'ENTREGUE' ? { kmSaida: 1100 } : {}) });
+    }
+
+    await loginMock(page);
+    await page.goto(`/os/${os.id}`);
+    await expect(page.getByTestId('item-custo-pendente')).toBeVisible();
+    await page.getByRole('button', { name: 'Informar custo' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Fornecedor (opcional)').fill('Fornecedor');
+    await expect(page.getByRole('option', { name: ativo })).toBeVisible();
+    await expect(page.getByRole('option', { name: inativo })).toHaveCount(0);
+    await page.getByRole('option', { name: ativo }).click();
+    await dialog.getByLabel('Custo unitário').fill('33.3333');
+    await page.screenshot({ path: `${SHOTS}/29-compra-os-informar-custo.png` });
+    await dialog.getByRole('button', { name: 'Salvar custo' }).click();
+    await expect(dialog).toBeHidden();
+
+    await expect(page.getByTestId('item-custo-pendente')).toHaveCount(0);
+    await expect(page.getByTestId('aviso-custo-pendente')).toHaveCount(0);
+    await expect(page.getByText(/Custo R\$\s33,3333/)).toBeVisible();
+    await expect(page.getByTestId('item-origem')).toContainText(ativo);
+    // com o custo informado, o botão continua (corrigir o custo), mesmo com a OS entregue
+    await expect(page.getByRole('button', { name: 'Informar custo' })).toBeVisible();
+    await page.screenshot({ path: `${SHOTS}/29-compra-os-custo-informado.png` });
   });
 });

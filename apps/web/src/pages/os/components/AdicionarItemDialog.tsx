@@ -64,8 +64,9 @@ type FormValues = z.input<typeof FormSchema>;
 export function AdicionarItemDialog(props: { open: boolean; onClose: () => void; os: OsDetalhe }) {
   const adicionar = useAdicionarItem();
   const podeVerCusto = useCan('custo:ver');
-  const fornecedoresQuery = useFornecedores({ page: 1, pageSize: 200 });
-  const fornecedores = fornecedoresQuery.data?.data ?? [];
+  const fornecedoresQuery = useFornecedores({ page: 1, pageSize: 200, ativo: true });
+  // Só ativos (a API recusa inativo/excluído com 400); o filtro no cliente cobre o `ativo` ignorado.
+  const fornecedores = (fornecedoresQuery.data?.data ?? []).filter((f) => f.ativo !== false);
 
   const produtosQuery = useQuery({ queryKey: ['os', 'produtos'], queryFn: listarProdutos });
   const servicosQuery = useQuery({ queryKey: ['os', 'servicos'], queryFn: listarTipoServicos });
