@@ -521,11 +521,33 @@ describe('R2/B1 — multipart inválido não derruba o processo (400) e a API se
   const parte = (nome: string, conteudo: string) =>
     `--x\r\nContent-Disposition: form-data; name="arquivo"; filename="${nome}"\r\n\r\n${conteudo}`;
 
-  it('corpo truncado (sem boundary final) → 400 e /health 200 no mesmo processo', async () => {
-    const r = await enviar(parte('a.xml', '<a>'));
-    expect(r.statusCode, r.payload).toBe(400);
-    expect(json(r).error.message).toMatch(/envio|arquivo|multipart/i);
-    expect((await app.inject({ method: 'GET', url: '/health' })).statusCode).toBe(200);
+  it('corpo truncado (sem boundary final), por HTTP real → 400, /health 200 no mesmo processo e nenhuma exceção não tratada', async () => {
+    const antigos = process.listeners('uncaughtException');
+    const antigosRej = process.listeners('unhandledRejection');
+    process.removeAllListeners('uncaughtException');
+    process.removeAllListeners('unhandledRejection');
+    const capturados: string[] = [];
+    const h = (e: unknown) => void capturados.push(String((e as Error)?.message ?? e));
+    process.on('uncaughtException', h);
+    process.on('unhandledRejection', h);
+    try {
+      const endereco = await app.listen({ port: 0, host: '127.0.0.1' });
+      const r = await fetch(`${endereco}${BASE}/previa`, {
+        method: 'POST',
+        headers: { authorization: 'Bearer teste:owner:' + T1, 'content-type': 'multipart/form-data; boundary=x' },
+        body: parte('a.xml', '<a>'),
+      });
+      expect(r.status).toBe(400);
+      expect(((await r.json()) as { error: { message: string } }).error.message).toMatch(/envio inválido/i);
+      expect((await fetch(`${endereco}/health`)).status).toBe(200);
+      await new Promise((ok) => setTimeout(ok, 300));
+      expect(capturados).toEqual([]);
+    } finally {
+      process.off('uncaughtException', h);
+      process.off('unhandledRejection', h);
+      for (const l of antigos) process.on('uncaughtException', l);
+      for (const l of antigosRej) process.on('unhandledRejection', l);
+    }
   });
 
   it('2 arquivos → 400', async () => {
