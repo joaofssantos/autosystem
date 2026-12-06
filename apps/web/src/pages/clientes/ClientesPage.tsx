@@ -104,7 +104,7 @@ export function ClientesPage() {
           Clientes
         </Typography>
         <Stack direction="row" spacing={1}>
-          <ExcluidosButton recurso="clientes" rotulo="Clientes" rota="/clientes" colunas={[{ titulo: 'Nome', valor: (l) => String(l.nome ?? '') }, { titulo: 'Documento', valor: (l) => String(l.documento ?? '') }]} />
+          <ExcluidosButton recurso="clientes" rotulo="Clientes" rota="/api/v1/clientes" colunas={[{ titulo: 'Nome', valor: (l) => String(l.nome ?? '') }, { titulo: 'Documento', valor: (l) => String(l.documento ?? '') }]} />
           <TextField size="small" label="Buscar" value={search} onChange={(e) => setSearch(e.target.value)} />
           <TextField
             size="small"

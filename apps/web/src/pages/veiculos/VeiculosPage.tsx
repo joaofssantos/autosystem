@@ -80,7 +80,7 @@ export function VeiculosPage() {
           Veículos
         </Typography>
         <Stack direction="row" spacing={1}>
-          <ExcluidosButton recurso="veiculos" rotulo="Veículos" rota="/veiculos" colunas={[{ titulo: 'Placa', valor: (l) => String(l.placa ?? '') }, { titulo: 'Veículo', valor: (l) => `${String(l.marca ?? '')} ${String(l.modelo ?? '')}`.trim() }, { titulo: 'Cliente', valor: (l) => String((l.cliente as { nome?: string } | undefined)?.nome ?? '') }]} />
+          <ExcluidosButton recurso="veiculos" rotulo="Veículos" rota="/api/v1/veiculos" colunas={[{ titulo: 'Placa', valor: (l) => String(l.placa ?? '') }, { titulo: 'Veículo', valor: (l) => `${String(l.marca ?? '')} ${String(l.modelo ?? '')}`.trim() }, { titulo: 'Cliente', valor: (l) => String((l.cliente as { nome?: string } | undefined)?.nome ?? '') }]} />
           <TextField size="small" label="Buscar" value={search} onChange={(e) => setSearch(e.target.value)} />
           <Button
             data-testid="btn-novo-veiculo"

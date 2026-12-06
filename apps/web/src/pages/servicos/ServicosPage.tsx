@@ -22,7 +22,7 @@ export function ServicosPage() {
           Serviços
         </Typography>
         <Box sx={{ flex: 1 }} />
-        <ExcluidosButton recurso="servicos" rotulo="Serviços" rota="/servicos" colunas={[{ titulo: 'Nome', valor: (l) => String(l.nome ?? '') }, { titulo: 'Categoria', valor: (l) => String(l.categoria ?? '') }]} />
+        <ExcluidosButton recurso="servicos" rotulo="Serviços" rota="/api/v1/servicos" colunas={[{ titulo: 'Nome', valor: (l) => String(l.nome ?? '') }, { titulo: 'Categoria', valor: (l) => String(l.categoria ?? '') }]} />
       </Stack>
 
       <Tabs value={tab} onChange={(_, v) => setTab(v)}>

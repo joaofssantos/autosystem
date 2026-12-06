@@ -329,7 +329,7 @@ export function ProdutoDataGrid() {
         <Typography variant="h6" fontWeight={800} sx={{ flex: 1 }}>
           Produtos
         </Typography>
-        <ExcluidosButton recurso="produtos" rotulo="Produtos" rota="/estoque/produtos" colunas={[{ titulo: 'Código', valor: (l) => String(l.codigo ?? '') }, { titulo: 'Nome', valor: (l) => String(l.nome ?? '') }]} />
+        <ExcluidosButton recurso="produtos" rotulo="Produtos" rota="/api/v1/estoque/produtos" colunas={[{ titulo: 'Código', valor: (l) => String(l.codigo ?? '') }, { titulo: 'Nome', valor: (l) => String(l.nome ?? '') }]} />
         <TextField
           size="small"
           label="Buscar"

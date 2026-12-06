@@ -84,8 +84,9 @@ test.describe('W2-9 permissões finas', () => {
     await expect(page.getByText('Configurações', { exact: true }).first()).toBeVisible();
     await expect(page.getByTestId('btn-salvar-config')).toHaveCount(0);
     await expect(page.getByTestId('config-somente-leitura')).toBeVisible();
-    await expect(page.getByTestId('config-oficina-campos')).toBeDisabled();
+    await expect(page.getByLabel('Nome', { exact: true })).toBeDisabled();
     await page.getByRole('tab', { name: 'Integrações' }).click();
-    await expect(page.getByTestId('config-integracoes-campos')).toBeDisabled();
+    await expect(page.getByLabel('API URL')).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Testar' })).toBeVisible();
   });
 });
