@@ -30,6 +30,7 @@ import { usuariosRoutes } from './modules/usuarios/usuarios.routes.js';
 import { notificacoesRoutes } from './modules/notificacoes/notificacoes.routes.js';
 import { financeiroRoutes } from './modules/financeiro/financeiro.routes.js';
 import { agendaRoutes } from './modules/agenda/agenda.routes.js';
+import { balcaoRoutes } from './modules/balcao/balcao.routes.js';
 import { pagarRoutes } from './modules/financeiro/pagar.routes.js';
 import { registerEstoqueAlertaJob } from './jobs/estoque-alerta.job.js';
 import { registerExportarRelatorioJob } from './jobs/exportar-relatorio.job.js';
@@ -139,6 +140,7 @@ await app.register(notificacoesRoutes, { prefix: '/api/v1' });
 await app.register(financeiroRoutes, { prefix: '/api/v1' });
 await app.register(pagarRoutes, { prefix: '/api/v1' });
 await app.register(agendaRoutes, { prefix: '/api/v1' });
+await app.register(balcaoRoutes, { prefix: '/api/v1' });
 
 // Rota pública (sem auth/tenant middleware)
 await app.register(dviPublicRoutes);

@@ -54,6 +54,8 @@ export class RelatoriosService {
         SELECT funcionario_id, SUM(valor_calculado) AS total_comissoes
         FROM comissoes
         WHERE created_at BETWEEN ${de} AND ${ate}
+          -- Produtividade de mão de obra: só comissões de OS (a de venda de balcão fica fora — D-W111-8).
+          AND ordem_servico_id IS NOT NULL
         GROUP BY funcionario_id
       )
       SELECT
@@ -164,6 +166,7 @@ export class RelatoriosService {
       Array<{
         bruto_pecas: Prisma.Decimal;
         bruto_mao_obra: Prisma.Decimal;
+        bruto_vendas: Prisma.Decimal;
         receita_liquida: Prisma.Decimal;
         descontos_concedidos: Prisma.Decimal;
         custo_mercadorias: Prisma.Decimal | null;
@@ -185,22 +188,44 @@ export class RelatoriosService {
           AND COALESCE(faturada_em, entregue_em) BETWEEN ${de} AND ${ate}
           AND deleted_at IS NULL
       ),
+      -- Venda de balcão (W1-11): receita "Vendas" pela data de finalização; cancelada sai.
+      receita_vendas AS (
+        SELECT
+          COALESCE(SUM(total_bruto), 0) AS bruto_vendas,
+          COALESCE(SUM(total), 0) AS liquido_vendas,
+          COALESCE(SUM(total_bruto - total), 0) AS descontos
+        FROM vendas
+        WHERE situacao = 'FINALIZADA'
+          AND finalizada_em BETWEEN ${de} AND ${ate}
+          AND deleted_at IS NULL
+      ),
       custo_pecas AS (
         SELECT COALESCE(SUM(m.custo * m.quantidade), 0) AS custo_total
         FROM movimentacoes_estoque m
         WHERE m.tipo = 'SAIDA'
           AND m.os_id IS NOT NULL
           AND m.created_at BETWEEN ${de} AND ${ate}
+      ),
+      -- CMV da venda: saídas ligadas a venda FINALIZADA (a cancelada devolve o estoque e sai do CMV).
+      custo_vendas AS (
+        SELECT COALESCE(SUM(m.custo * m.quantidade), 0) AS custo_total
+        FROM movimentacoes_estoque m
+        JOIN vendas v ON v.id = m.venda_id
+        WHERE m.tipo = 'SAIDA'
+          AND v.situacao = 'FINALIZADA'
+          AND m.created_at BETWEEN ${de} AND ${ate}
       )
       SELECT
         r.bruto_pecas,
         r.bruto_mao_obra,
-        r.receita_liquida,
-        r.descontos_concedidos,
-        cp.custo_total AS custo_mercadorias,
-        (r.receita_liquida - cp.custo_total) AS lucro_bruto,
-        ROUND(((r.receita_liquida - cp.custo_total) / NULLIF(r.receita_liquida, 0)) * 100, 2) AS margem_percent
-      FROM receita r, custo_pecas cp;
+        vd.bruto_vendas,
+        (r.receita_liquida + vd.liquido_vendas) AS receita_liquida,
+        (r.descontos_concedidos + vd.descontos) AS descontos_concedidos,
+        (cp.custo_total + cv.custo_total) AS custo_mercadorias,
+        (r.receita_liquida + vd.liquido_vendas - cp.custo_total - cv.custo_total) AS lucro_bruto,
+        ROUND(((r.receita_liquida + vd.liquido_vendas - cp.custo_total - cv.custo_total)
+          / NULLIF(r.receita_liquida + vd.liquido_vendas, 0)) * 100, 2) AS margem_percent
+      FROM receita r, receita_vendas vd, custo_pecas cp, custo_vendas cv;
     `;
 
     const d = rows[0]!;
@@ -208,6 +233,8 @@ export class RelatoriosService {
       data: {
         brutoPecas: d.bruto_pecas.toNumber(),
         brutoMaoObra: d.bruto_mao_obra.toNumber(),
+        /** Venda de balcão finalizada no período, antes do desconto geral (que entra em descontosConcedidos). */
+        brutoVendas: d.bruto_vendas.toNumber(),
         receitaLiquida: d.receita_liquida.toNumber(),
         descontosConcedidos: d.descontos_concedidos.toNumber(),
         custoMercadorias: this.toNumber(d.custo_mercadorias),

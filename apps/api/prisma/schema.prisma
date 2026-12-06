@@ -44,6 +44,7 @@ model Cliente {
   interacoesCrm InteracaoCrm[]
   titulosReceber TituloReceber[]
   agendamentos   Agendamento[]
+  vendas         Venda[]
 
   @@map("clientes")
 }
@@ -101,6 +102,7 @@ model Funcionario {
   alocacoes  Alocacao[]
   osItems    OsItem[]
   comissoes  Comissao[]
+  vendas     Venda[]
 
   @@map("funcionarios")
 }
@@ -219,6 +221,7 @@ model Produto {
   fornecedores  ProdutoFornecedor[]
   osItems       OsItem[]
   pedidoCompraItens PedidoCompraItem[]
+  vendaItens    VendaItem[]
 
   @@map("produtos")
 }
@@ -241,10 +244,15 @@ model MovimentacaoEstoque {
   motivo     String?
   osId       String?         @map("os_id")
   pedidoId   String?         @map("pedido_id")
+  // W1-11: saída/estorno de venda de balcão. Nunca junto com os_id (CHECK na migration).
+  vendaId    String?         @map("venda_id")
   userId     String          @map("user_id")
   createdAt  DateTime        @default(now()) @map("created_at")
 
   produto    Produto         @relation(fields: [produtoId], references: [id])
+  venda      Venda?          @relation(fields: [vendaId], references: [id], onDelete: Restrict)
+
+  @@index([vendaId])
 
   @@map("movimentacoes_estoque")
 }
@@ -477,7 +485,9 @@ enum TipoOsItem {
 
 model Comissao {
   id            String      @id @default(uuid())
-  ordemServicoId String     @map("ordem_servico_id")
+  // Dono: OS ou venda de balcão (exatamente um — CHECK na migration).
+  ordemServicoId String?    @map("ordem_servico_id")
+  vendaId       String?     @map("venda_id")
   osItemId      String?     @map("os_item_id")
   funcionarioId String      @map("funcionario_id")
   tipo          TipoComissao @default(PERCENTUAL)
@@ -488,10 +498,12 @@ model Comissao {
   createdAt     DateTime    @default(now()) @map("created_at")
   updatedAt     DateTime    @updatedAt @map("updated_at")
 
-  ordemServico  OrdemServico @relation(fields: [ordemServicoId], references: [id])
+  ordemServico  OrdemServico? @relation(fields: [ordemServicoId], references: [id], onDelete: Restrict)
+  venda         Venda?       @relation(fields: [vendaId], references: [id], onDelete: Restrict)
   osItem        OsItem?      @relation(fields: [osItemId], references: [id])
   funcionario   Funcionario  @relation(fields: [funcionarioId], references: [id])
 
+  @@index([vendaId])
   @@map("comissoes")
 }
 
@@ -717,6 +729,7 @@ model Usuario {
 
   funcionario   Funcionario? @relation(fields: [funcionarioId], references: [id])
   notificacoes  Notificacao[]
+  vendas        Venda[]
 
   @@map("usuarios")
 }
@@ -867,7 +880,9 @@ enum StatusPagamento {
 
 model PagamentoOs {
   id               String          @id @default(uuid())
-  ordemServicoId   String          @map("ordem_servico_id")
+  // Dono: OS ou venda de balcão (exatamente um — CHECK na migration).
+  ordemServicoId   String?         @map("ordem_servico_id")
+  vendaId          String?         @map("venda_id")
   formaPagamentoId String          @map("forma_pagamento_id")
   contaId          String?         @map("conta_id")
   valor            Decimal
@@ -884,12 +899,14 @@ model PagamentoOs {
   updatedAt        DateTime        @updatedAt @map("updated_at")
   createdBy        String?         @map("created_by")
 
-  ordemServico   OrdemServico     @relation(fields: [ordemServicoId], references: [id])
+  ordemServico   OrdemServico?    @relation(fields: [ordemServicoId], references: [id], onDelete: Restrict)
+  venda          Venda?           @relation(fields: [vendaId], references: [id], onDelete: Restrict)
   formaPagamento FormaPagamento   @relation(fields: [formaPagamentoId], references: [id])
   conta          ContaFinanceira? @relation(fields: [contaId], references: [id])
   titulos        TituloReceber[]
 
   @@index([ordemServicoId])
+  @@index([vendaId])
   @@map("pagamentos_os")
 }
 
@@ -902,8 +919,10 @@ enum SituacaoTitulo {
 model TituloReceber {
   id               String         @id @default(uuid())
   pagamentoId      String         @map("pagamento_id")
-  ordemServicoId   String         @map("ordem_servico_id")
-  clienteId        String         @map("cliente_id")
+  // Dono: OS ou venda de balcão (exatamente um). Sem cliente só venda, e nunca ABERTO (CHECKs na migration).
+  ordemServicoId   String?        @map("ordem_servico_id")
+  vendaId          String?        @map("venda_id")
+  clienteId        String?        @map("cliente_id")
   formaPagamentoId String         @map("forma_pagamento_id")
   contaId          String?        @map("conta_id")
   numeroParcela    Int            @map("numero_parcela")
@@ -917,8 +936,9 @@ model TituloReceber {
   updatedAt        DateTime       @updatedAt @map("updated_at")
 
   pagamento      PagamentoOs      @relation(fields: [pagamentoId], references: [id])
-  ordemServico   OrdemServico     @relation(fields: [ordemServicoId], references: [id])
-  cliente        Cliente          @relation(fields: [clienteId], references: [id])
+  ordemServico   OrdemServico?    @relation(fields: [ordemServicoId], references: [id], onDelete: Restrict)
+  venda          Venda?           @relation(fields: [vendaId], references: [id], onDelete: Restrict)
+  cliente        Cliente?         @relation(fields: [clienteId], references: [id], onDelete: Restrict)
   formaPagamento FormaPagamento   @relation(fields: [formaPagamentoId], references: [id])
   conta          ContaFinanceira? @relation(fields: [contaId], references: [id])
   baixas         BaixaTitulo[]
@@ -926,6 +946,7 @@ model TituloReceber {
   @@index([clienteId, situacao, vencimento])
   @@index([situacao, vencimento])
   @@index([ordemServicoId])
+  @@index([vendaId])
   @@map("titulos_receber")
 }
 
@@ -1116,4 +1137,71 @@ model Agendamento {
   @@index([inicio])
   @@index([situacao, inicio])
   @@map("agendamentos")
+}
+
+// ============================================
+// BALCÃO — venda direta de peças (W1-11, j-20261205-w3)
+// ============================================
+
+enum SituacaoVenda {
+  RASCUNHO
+  FINALIZADA
+  CANCELADA
+}
+
+model Venda {
+  id                 String        @id @default(uuid())
+  numero             String        @unique
+  dataVenda          DateTime      @default(now()) @map("data_venda")
+  clienteId          String?       @map("cliente_id")
+  responsavelId      String?       @map("responsavel_id")
+  // Funcionário do responsável, gravado no FINALIZAR (base da comissão).
+  funcionarioId      String?       @map("funcionario_id")
+  observacoes        String?
+  desconto           Decimal       @default(0) // fração 0–1 sobre o total dos itens
+  totalBruto         Decimal       @default(0) @map("total_bruto")
+  total              Decimal       @default(0)
+  situacao           SituacaoVenda @default(RASCUNHO)
+  finalizadaEm       DateTime?     @map("finalizada_em")
+  finalizadaPor      String?       @map("finalizada_por")
+  canceladaEm        DateTime?     @map("cancelada_em")
+  canceladaPor       String?       @map("cancelada_por")
+  motivoCancelamento String?       @map("motivo_cancelamento")
+  createdAt          DateTime      @default(now()) @map("created_at")
+  updatedAt          DateTime      @updatedAt @map("updated_at")
+  createdBy          String?       @map("created_by")
+  updatedBy          String?       @map("updated_by")
+  deletedAt          DateTime?     @map("deleted_at")
+
+  cliente       Cliente?              @relation(fields: [clienteId], references: [id])
+  responsavel   Usuario?              @relation(fields: [responsavelId], references: [id])
+  funcionario   Funcionario?          @relation(fields: [funcionarioId], references: [id])
+  itens         VendaItem[]
+  pagamentos    PagamentoOs[]
+  titulos       TituloReceber[]
+  comissoes     Comissao[]
+  movimentacoes MovimentacaoEstoque[]
+
+  @@index([situacao, finalizadaEm])
+  @@index([dataVenda])
+  @@map("vendas")
+}
+
+model VendaItem {
+  id            String   @id @default(uuid())
+  vendaId       String   @map("venda_id")
+  produtoId     String   @map("produto_id")
+  descricao     String
+  quantidade    Decimal
+  precoUnitario Decimal  @map("preco_unitario") // snapshot do PV do produto
+  desconto      Decimal  @default(0) // fração 0–1
+  total         Decimal
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  venda   Venda   @relation(fields: [vendaId], references: [id])
+  produto Produto @relation(fields: [produtoId], references: [id])
+
+  @@index([vendaId])
+  @@map("venda_itens")
 }

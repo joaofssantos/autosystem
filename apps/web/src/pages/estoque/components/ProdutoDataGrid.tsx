@@ -27,7 +27,7 @@ import { useCan } from '../../../lib/permissions.js';
 import type { ProdutoRow } from '../../../services/estoque.service.js';
 import { EstoqueAlertaBadge } from './EstoqueAlertaBadge.js';
 import { EstoqueAtualChip } from './EstoqueAtualChip.js';
-import { formatPct, numeroDoCampo, Precificacao } from './Precificacao.js';
+import { acimaDoTeto, formatPct, MSG_TETO, numeroDoCampo, Precificacao } from './Precificacao.js';
 
 function getErrorMessage(err: unknown, fallback: string) {
   const anyErr = err as {
@@ -238,7 +238,19 @@ export function ProdutoDataGrid() {
     const precoVenda = form.watch('precoVenda');
     return (
       <>
-        <Controller control={form.control} name="precoCompra" render={({ field }) => <TextField {...field} type="number" label="Preço compra" />} />
+        <Controller
+          control={form.control}
+          name="precoCompra"
+          render={({ field, fieldState }) => (
+            <TextField
+              {...field}
+              type="number"
+              label="Preço compra"
+              error={!!fieldState.error || acimaDoTeto(field.value)}
+              helperText={acimaDoTeto(field.value) ? MSG_TETO : fieldState.error?.message}
+            />
+          )}
+        />
         <Controller
           control={form.control}
           name="lucroPadrao"
@@ -262,6 +274,8 @@ export function ProdutoDataGrid() {
               value={field.value ?? ''}
               type="number"
               label="Preço venda"
+              error={acimaDoTeto(field.value)}
+              helperText={acimaDoTeto(field.value) ? MSG_TETO : undefined}
               onChange={(e) => {
                 setPrecoDigitado(e.target.value !== '');
                 field.onChange(e);
@@ -310,6 +324,8 @@ export function ProdutoDataGrid() {
           label="Categoria"
           select
           SelectProps={{ native: true }}
+          // E2: com <select> nativo e valor vazio ("Todas") o rótulo precisa ficar recolhido, senão sobrepõe.
+          InputLabelProps={{ shrink: true }}
           value={categoria}
           onChange={(e) => {
             setCategoria(e.target.value as ProdutoInput['categoria'] | '');

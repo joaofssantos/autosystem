@@ -11,3 +11,4 @@ export * from './financeiro-visao.schema.js';
 export * from './desconto.schema.js';
 export * from './agenda.schema.js';
 export * from './precificacao.schema.js';
+export * from './balcao.schema.js';

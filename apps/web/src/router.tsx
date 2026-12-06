@@ -58,6 +58,8 @@ export const router = createBrowserRouter([
       { path: 'fornecedores/novo', element: lazyPage(() => import('./pages/fornecedores/FornecedorFormPage.js').then((m) => ({ default: m.FornecedorFormPage }))) },
       { path: 'fornecedores/:id/editar', element: lazyPage(() => import('./pages/fornecedores/FornecedorFormPage.js').then((m) => ({ default: m.FornecedorFormPage }))) },
       { path: 'estoque', element: lazyPage(() => import('./pages/estoque/EstoquePage.js').then((m) => ({ default: m.EstoquePage }))) },
+      { path: 'balcao', element: lazyPage(() => import('./pages/balcao/BalcaoListPage.js').then((m) => ({ default: m.BalcaoListPage }))) },
+      { path: 'balcao/:id', element: lazyPage(() => import('./pages/balcao/VendaPage.js').then((m) => ({ default: m.VendaPage }))) },
       { path: 'servicos', element: lazyPage(() => import('./pages/servicos/ServicosPage.js').then((m) => ({ default: m.ServicosPage }))) },
       {
         path: 'os',

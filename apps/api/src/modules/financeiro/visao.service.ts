@@ -77,7 +77,11 @@ async function ladoReceber(tx: Tx, de: string, ate: string, dataHoje: string) {
     where: j.atrasadas,
     orderBy: ORDEM,
     take: LIMITE_LISTA,
-    include: { cliente: { select: { nome: true } }, ordemServico: { select: { numero: true } } },
+    include: {
+      cliente: { select: { nome: true } },
+      ordemServico: { select: { numero: true } },
+      venda: { select: { numero: true } },
+    },
   });
   return {
     atrasadas: aberto(atrasadas._sum),
@@ -85,7 +89,10 @@ async function ladoReceber(tx: Tx, de: string, ate: string, dataHoje: string) {
     proximas: aberto(proximas._sum),
     realizado: baixas._sum.valor ?? ZERO,
     qtdAtrasadas: atrasadas._count._all,
-    lista: lista.map((t) => ({ ...t, descricao: `${t.cliente.nome} · ${t.ordemServico.numero}` })),
+    lista: lista.map((t) => ({
+      ...t,
+      descricao: `${t.cliente?.nome ?? 'Consumidor'} · ${t.ordemServico?.numero ?? t.venda?.numero ?? ''}`,
+    })),
   };
 }
 

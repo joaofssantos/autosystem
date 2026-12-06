@@ -39,6 +39,8 @@ export async function financeiro(params: FinanceiroParams) {
 export type DreParams = PeriodoParams;
 export type DreData = {
   brutoPecas: number;
+  /** Venda de balcão (W1-11). */
+  brutoVendas: number;
   brutoMaoObra: number;
   receitaLiquida: number;
   descontosConcedidos: number;

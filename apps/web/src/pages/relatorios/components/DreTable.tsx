@@ -25,9 +25,13 @@ export function DreTable(props: { data: DreData }) {
           <TableCell align="right">{money(d.brutoMaoObra)}</TableCell>
         </TableRow>
         <TableRow>
+          <TableCell>Vendas (balcão)</TableCell>
+          <TableCell align="right">{money(d.brutoVendas ?? 0)}</TableCell>
+        </TableRow>
+        <TableRow>
           <TableCell sx={{ fontWeight: 900 }}>Subtotal bruto</TableCell>
           <TableCell align="right" sx={{ fontWeight: 900 }}>
-            {money(d.brutoPecas + d.brutoMaoObra)}
+            {money(d.brutoPecas + d.brutoMaoObra + (d.brutoVendas ?? 0))}
           </TableCell>
         </TableRow>
         <TableRow>

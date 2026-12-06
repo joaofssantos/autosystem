@@ -196,7 +196,8 @@ export class EstoqueService {
     return { data: data.filter((p) => p.estoque.lte(p.estoqueMinimo)) };
   }
 
-  async registrarMovimentacao(data: RegistrarMovimentacaoBody, userId: string) {
+  /** `vinculo.vendaId`: saída/estorno de venda de balcão (só uso interno; a rota não aceita). */
+  async registrarMovimentacao(data: RegistrarMovimentacaoBody, userId: string, vinculo?: { vendaId: string }) {
     const produto = await this.prisma.produto.findFirst({
       where: { id: data.produtoId, deletedAt: null },
     });
@@ -205,15 +206,29 @@ export class EstoqueService {
     const qtd = toDecimal(data.quantidade);
     const isSaida = !isEntrada(data.tipo);
 
-    if (isSaida && produto.estoque.lt(qtd)) {
-      throw new BusinessRuleError(`Estoque insuficiente. Disponível: ${produto.estoque.toString()} ${produto.unidade}`);
-    }
-
-    const delta = isEntrada(data.tipo) ? qtd : qtd.neg();
+    const insuficiente = (disponivel: Prisma.Decimal) =>
+      new BusinessRuleError(`Estoque insuficiente. Disponível: ${disponivel.toString()} ${produto.unidade}`);
+    if (isSaida && produto.estoque.lt(qtd)) throw insuficiente(produto.estoque);
 
     const client = this.prisma;
 
     const runInTx = async (tx: PrismaClient | Prisma.TransactionClient) => {
+      // M2 (rodada 2 da W1-11): a baixa é um UPDATE condicional (estoque >= qtd) — o Postgres trava a linha
+      // e reavalia a condição depois que a outra transação confirma, então duas saídas da última unidade
+      // (venda ou OS) não deixam o estoque negativo: a segunda afeta 0 linhas e é recusada.
+      if (isSaida) {
+        const baixa = await tx.produto.updateMany({
+          where: { id: data.produtoId, estoque: { gte: qtd } },
+          data: { estoque: { decrement: qtd } },
+        });
+        if (baixa.count === 0) {
+          const atual = await tx.produto.findUnique({ where: { id: data.produtoId }, select: { estoque: true } });
+          throw insuficiente(atual?.estoque ?? produto.estoque);
+        }
+      } else {
+        await tx.produto.update({ where: { id: data.produtoId }, data: { estoque: { increment: qtd } } });
+      }
+
       const mov = await tx.movimentacaoEstoque.create({
         data: {
           produtoId: data.produtoId,
@@ -223,12 +238,9 @@ export class EstoqueService {
           motivo: data.motivo,
           osId: data.osId,
           pedidoId: data.pedidoId,
+          vendaId: vinculo?.vendaId,
           userId,
         },
-      });
-      await tx.produto.update({
-        where: { id: data.produtoId },
-        data: { estoque: { increment: delta } },
       });
 
       if (isSaida) {
