@@ -191,6 +191,20 @@ function eanDoItem(prod: No): string | null {
 
 // ---------- parse ----------
 
+/** Remove os blocos CDATA em passada única (indexOf, linear): a regex lazy repetida era quadrática com "<![CDATA[" sem fechar. */
+function semCdata(xml: string): string {
+  let saida = '';
+  let pos = 0;
+  for (;;) {
+    const ini = xml.indexOf('<![CDATA[', pos);
+    if (ini < 0) return saida + xml.slice(pos);
+    const fim = xml.indexOf(']]>', ini + 9);
+    if (fim < 0) return saida + xml.slice(pos);
+    saida += xml.slice(pos, ini);
+    pos = fim + 3;
+  }
+}
+
 export function parseNfe(bytes: Buffer): NotaNfe {
   const xml = decodificar(bytes);
 
@@ -198,7 +212,7 @@ export function parseNfe(bytes: Buffer): NotaNfe {
     throw new ValidationError('XML com DOCTYPE ou declaração de entidade não é aceito (por segurança)');
   }
   // Referência de entidade que não é predefinida nem numérica: sem declaração ela não existe → malformado.
-  if (/&(?!(?:#x[0-9a-fA-F]{1,6}|#\d{1,7}|amp|lt|gt|quot|apos);)/.test(xml.replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, ''))) {
+  if (/&(?!(?:#x[0-9a-fA-F]{1,6}|#\d{1,7}|amp|lt|gt|quot|apos);)/.test(semCdata(xml))) {
     throw new ValidationError('XML malformado: referência de entidade não permitida');
   }
   const valido = XMLValidator.validate(xml);

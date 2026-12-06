@@ -45,6 +45,12 @@ export const DecisaoItemNfeSchema = z.object({
 });
 export type DecisaoItemNfe = z.infer<typeof DecisaoItemNfeSchema>;
 
+/** Base64 (com quebras de linha toleradas). Sem regex com backtracking: `\s+` removido em passada única + classe simples ancorada (tempo linear). */
+function base64Valido(s: string): boolean {
+  const limpo = s.replace(/\s+/g, '');
+  return limpo.length >= 4 && /^[A-Za-z0-9+/]*={0,2}$/.test(limpo);
+}
+
 export const ConfirmarImportacaoNfeSchema = z.object({
   chave: z.string().regex(/^\d{44}$/),
   /** O XML original (os MESMOS bytes que subiram na prévia), em base64: o servidor aplica a mesma leitura e encoding da prévia. */
@@ -52,7 +58,7 @@ export const ConfirmarImportacaoNfeSchema = z.object({
     .string()
     .min(4)
     .max(Math.ceil((TAMANHO_MAXIMO_XML_NFE * 4) / 3) + 8)
-    .regex(/^[A-Za-z0-9+/\s]+={0,2}\s*$/, 'xmlBase64 inválido'),
+    .refine(base64Valido, 'xmlBase64 inválido'),
   parametros: ParametrosImportacaoNfeSchema.default({}),
   itens: z.array(DecisaoItemNfeSchema).min(1).max(990),
   /** Duplicatas ajustadas na tela; ausente = as do XML (ou 1 à vista no vencimento da emissão). */
