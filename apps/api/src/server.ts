@@ -16,6 +16,7 @@ import { funcionariosRoutes } from './modules/funcionarios/funcionarios.routes.j
 import { fornecedoresRoutes } from './modules/fornecedores/fornecedores.routes.js';
 import { patioRoutes } from './modules/patio/patio.routes.js';
 import { estoqueRoutes } from './modules/estoque/estoque.routes.js';
+import { importacaoNfeRoutes } from './modules/estoque/nfe/importacao-nfe.routes.js';
 import { servicosRoutes } from './modules/servicos/servicos.routes.js';
 import { osRoutes } from './modules/os/os.routes.js';
 import { contratoRoutes } from './modules/contrato/contrato.routes.js';
@@ -154,6 +155,7 @@ await app.register(funcionariosRoutes, { prefix: '/api/v1' });
 await app.register(fornecedoresRoutes, { prefix: '/api/v1' });
 await app.register(patioRoutes, { prefix: '/api/v1' });
 await app.register(estoqueRoutes, { prefix: '/api/v1' });
+await app.register(importacaoNfeRoutes, { prefix: '/api/v1' });
 await app.register(servicosRoutes, { prefix: '/api/v1' });
 await app.register(osRoutes, { prefix: '/api/v1' });
 await app.register(contratoRoutes, { prefix: '/api/v1' });

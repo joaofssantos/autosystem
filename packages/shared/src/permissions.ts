@@ -21,6 +21,8 @@ export const PERMISSIONS = {
   'estoque:read': ['owner', 'manager', 'receptionist', 'mechanic'],
   'estoque:write': ['owner', 'manager'],
   'estoque:delete': ['owner'],
+  // W2-4: importar a NF-e de compra mexe em custo, estoque e financeiro (a rota exige também 'custo:ver').
+  'estoque:importar-nfe': ['owner', 'manager'],
 
   // Balcão (venda direta de peças — W1-11)
   'balcao:read': ['owner', 'manager', 'receptionist', 'mechanic'],

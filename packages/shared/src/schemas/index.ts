@@ -17,3 +17,4 @@ export * from './preventiva.schema.js';
 export * from './indicadores.schema.js';
 export * from './dre.schema.js';
 export * from './desempenho.schema.js';
+export * from './importacao-nfe.schema.js';

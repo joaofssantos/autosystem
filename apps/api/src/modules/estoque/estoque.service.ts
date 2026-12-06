@@ -23,7 +23,7 @@ function isEntrada(tipo: RegistrarMovimentacaoBody['tipo']) {
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
-async function metodoPreco(db: Db): Promise<MetodoPreco> {
+export async function metodoPreco(db: Db): Promise<MetodoPreco> {
   const config = await db.configuracao.findFirst({ select: { metodoPreco: true } });
   return config?.metodoPreco ?? 'MARGEM';
 }
@@ -165,6 +165,21 @@ export class EstoqueService {
     return calcularPrecoVenda(data.precoCompra ?? produto.precoCompra.toNumber(), lucro, metodo);
   }
 
+  /**
+   * Regra de precificação da W1-12 aplicada a um custo novo (usada na importação da NF-e): o PV acompanha o custo
+   * só quando o produto tem lucro padrão. `undefined` = o preço não muda (preço manual, ou lucro que o método
+   * da oficina não aceita mais).
+   */
+  async precoPorRegra(db: Db, lucroPadrao: Prisma.Decimal | null, custo: number): Promise<number | undefined> {
+    if (lucroPadrao === null) return undefined;
+    try {
+      return calcularPrecoVenda(custo, lucroPadrao.toNumber(), await metodoPreco(db));
+    } catch (e) {
+      if (e instanceof RangeError) return undefined;
+      throw e;
+    }
+  }
+
   async inativarProduto(id: string, userId: string) {
     const produto = await this.prisma.produto.findFirst({ where: { id, deletedAt: null } });
     if (!produto) throw new NotFoundError('Produto não encontrado');
@@ -196,8 +211,15 @@ export class EstoqueService {
     return { data: data.filter((p) => p.estoque.lte(p.estoqueMinimo)) };
   }
 
-  /** `vinculo.vendaId`: saída/estorno de venda de balcão (só uso interno; a rota não aceita). */
-  async registrarMovimentacao(data: RegistrarMovimentacaoBody, userId: string, vinculo?: { vendaId: string }) {
+  /**
+   * `vinculo` (só uso interno; a rota não aceita): `vendaId` = saída/estorno de venda de balcão;
+   * `importacaoNfeId` = entrada gerada pela importação da NF-e de compra (W2-4).
+   */
+  async registrarMovimentacao(
+    data: RegistrarMovimentacaoBody,
+    userId: string,
+    vinculo?: { vendaId?: string; importacaoNfeId?: string },
+  ) {
     const produto = await this.prisma.produto.findFirst({
       where: { id: data.produtoId, deletedAt: null },
     });
@@ -239,6 +261,7 @@ export class EstoqueService {
           osId: data.osId,
           pedidoId: data.pedidoId,
           vendaId: vinculo?.vendaId,
+          importacaoNfeId: vinculo?.importacaoNfeId,
           userId,
         },
       });

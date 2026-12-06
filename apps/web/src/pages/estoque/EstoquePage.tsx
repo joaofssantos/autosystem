@@ -10,6 +10,7 @@ import type { MovimentacaoRow, PedidoRow, ProdutoRow } from '../../services/esto
 import { MovimentacaoDialog } from './components/MovimentacaoDialog.js';
 import { PedidoCompraForm } from './components/PedidoCompraForm.js';
 import { PedidoStatusStepper, type PedidoStatus } from './components/PedidoStatusStepper.js';
+import { ImportarNfe } from './components/ImportarNfe.js';
 import { ProdutoDataGrid } from './components/ProdutoDataGrid.js';
 
 function getErrorMessage(err: unknown, fallback: string) {
@@ -39,6 +40,7 @@ function TabPanel(props: { value: number; index: number; children: React.ReactNo
 export function EstoquePage() {
   // W2-9: total do pedido de compra é custo — some para quem não tem `custo:ver`.
   const podeVerCusto = useCan('custo:ver');
+  const podeImportarNfe = useCan('estoque:importar-nfe') && podeVerCusto;
   const [tab, setTab] = useState(0);
 
   const [movPage, setMovPage] = useState(0);
@@ -134,6 +136,7 @@ export function EstoquePage() {
         <Tab label="Produtos" />
         <Tab label="Movimentações" />
         <Tab label="Pedidos de Compra" />
+        {podeImportarNfe ? <Tab label="Importar NF-e" /> : null}
       </Tabs>
 
       <TabPanel value={tab} index={0}>
@@ -248,6 +251,11 @@ export function EstoquePage() {
           </DialogContent>
         </Dialog>
       </TabPanel>
+      {podeImportarNfe ? (
+        <TabPanel value={tab} index={3}>
+          <ImportarNfe onVerMovimentacoes={() => setTab(1)} />
+        </TabPanel>
+      ) : null}
     </Box>
   );
 }

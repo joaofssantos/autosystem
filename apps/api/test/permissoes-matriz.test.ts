@@ -9,6 +9,7 @@ const ESPERADO: Record<string, readonly string[]> = {
   'config:segredos': ['owner'],
   'desconto:acima-limite': ['owner'],
   'registro:restaurar': ['owner'],
+  'estoque:importar-nfe': ['owner', 'manager'],
 };
 
 describe('W2-9 matriz papel × permissão', () => {
