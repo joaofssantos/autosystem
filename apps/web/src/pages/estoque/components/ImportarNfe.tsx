@@ -83,11 +83,11 @@ function BuscaProduto(props: { valor: string; onEscolher: (id: string | null, no
   );
 }
 
-export function ImportarNfe() {
+export function ImportarNfe(props: { onVerMovimentacoes?: () => void }) {
   const podeSelecionar = useRef<HTMLInputElement | null>(null);
   const [arquivo, setArquivo] = useState<File | null>(null);
   const [xml, setXml] = useState('');
-  const [parametros, setParametros] = useState<ParametrosImportacaoNfe>({
+  const [parametros, setParametrosBruto] = useState<ParametrosImportacaoNfe>({
     considerarDesconto: false,
     atualizacao: 'CUSTO_E_PRECO',
     lancarFinanceiro: true,
@@ -101,6 +101,14 @@ export function ImportarNfe() {
   const [erro, setErro] = useState<string | null>(null);
   const [pagina, setPagina] = useState({ page: 0, pageSize: 10 });
 
+  // R2/m4: a prévia foi calculada com os parâmetros de antes; mudar qualquer um exige gerar de novo.
+  const setParametros = (p: ParametrosImportacaoNfe) => {
+    setParametrosBruto(p);
+    setPrevia(null);
+    setResultado(null);
+    setErro(null);
+  };
+
   const lerPrevia = usePreviaNfe();
   const confirmar = useConfirmarNfe();
   const categorias = useCategorias(true);
@@ -113,7 +121,11 @@ export function ImportarNfe() {
     setErro(null);
     setResultado(null);
     try {
-      const texto = await arquivo.text();
+      // Os mesmos bytes vão na confirmação (base64): o servidor lê com o mesmo encoding da prévia (ISO-8859-1 incluso).
+      const bytes = new Uint8Array(await arquivo.arrayBuffer());
+      let binario = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) binario += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      const texto = btoa(binario);
       const p = await lerPrevia.mutateAsync({ arquivo, parametros });
       setXml(texto);
       setPrevia(p);
@@ -137,6 +149,19 @@ export function ImportarNfe() {
     () => !!previa && previa.itens.some((i) => decisoes[i.nItem]?.acao === 'VINCULAR' && !decisoes[i.nItem]?.produtoId),
     [previa, decisoes],
   );
+  const lucroInvalido = useMemo(
+    () => !!previa && previa.itens.some((i) => decisoes[i.nItem]?.acao === 'CRIAR' && !(Number((decisoes[i.nItem]?.lucro ?? '').replace(',', '.')) > 0)),
+    [previa, decisoes],
+  );
+  const numeroDup = (v: string) => Number(v.replace(',', '.'));
+  const duplicataInvalida =
+    !!previa && parametros.lancarFinanceiro && duplicatas.some((d) => d.valor.trim() === '' || !(numeroDup(d.valor) > 0) || !d.vencimento);
+  const saldoRestante = () => {
+    if (!previa) return '';
+    const soma = duplicatas.reduce((a, d) => a + Math.round((numeroDup(d.valor) || 0) * 100), 0);
+    const resta = Math.round(Number(previa.valorNF) * 100) - soma;
+    return resta > 0 ? (resta / 100).toFixed(2) : '';
+  };
   const semCategoria = !!previa && parametros.lancarFinanceiro && !categoriaId;
 
   async function gravar() {
@@ -145,7 +170,7 @@ export function ImportarNfe() {
     try {
       const r = await confirmar.mutateAsync({
         chave: previa.chave,
-        xml,
+        xmlBase64: xml,
         parametros,
         categoriaId: categoriaId || undefined,
         duplicatas: parametros.lancarFinanceiro ? duplicatas.map((d) => ({ numero: d.numero, vencimento: d.vencimento, valor: d.valor.replace(',', '.') })) : undefined,
@@ -249,7 +274,7 @@ export function ImportarNfe() {
             {resultado.fornecedorCriado ? ', fornecedor novo cadastrado' : ''}.
           </Typography>
           <Stack direction="row" spacing={2} sx={{ mt: 1 }}>
-            <Link component={RouterLink} to="/estoque" onClick={() => undefined}>
+            <Link component="button" type="button" onClick={() => props.onVerMovimentacoes?.()}>
               Ver movimentações do estoque
             </Link>
             {resultado.titulos.length > 0 ? (
@@ -352,7 +377,15 @@ export function ImportarNfe() {
                               label="Lucro padrão (%)"
                               value={d.lucro}
                               sx={{ maxWidth: 160 }}
-                              helperText={i.codigoProposto ? `código ${i.codigoProposto}` : 'sem código'}
+                              required
+                              error={!(Number(d.lucro.replace(',', '.')) > 0)}
+                              helperText={
+                                !(Number(d.lucro.replace(',', '.')) > 0)
+                                  ? 'Informe o lucro padrão (> 0) para calcular o preço de venda'
+                                  : i.codigoProposto
+                                    ? `código ${i.codigoProposto}`
+                                    : 'sem código'
+                              }
                               onChange={(e) => setDecisoes({ ...decisoes, [i.nItem]: { ...d, lucro: e.target.value } })}
                             />
                           ) : (
@@ -406,7 +439,8 @@ export function ImportarNfe() {
                       <TextField size="small" type="date" label="Vencimento" value={d.vencimento} InputLabelProps={{ shrink: true }}
                         inputProps={{ 'data-testid': `nfe-dup-venc-${idx}` }}
                         onChange={(e) => setDuplicatas(duplicatas.map((x, j) => (j === idx ? { ...x, vencimento: e.target.value } : x)))} />
-                      <TextField size="small" label="Valor (R$)" value={d.valor} sx={{ width: 140 }}
+                      <TextField size="small" label="Valor (R$)" value={d.valor} sx={{ width: 140 }} required
+                        error={d.valor.trim() === '' || !(numeroDup(d.valor) > 0)}
                         inputProps={{ 'data-testid': `nfe-dup-valor-${idx}` }}
                         onChange={(e) => setDuplicatas(duplicatas.map((x, j) => (j === idx ? { ...x, valor: e.target.value } : x)))} />
                       <Button size="small" disabled={duplicatas.length === 1} onClick={() => setDuplicatas(duplicatas.filter((_, j) => j !== idx))}>
@@ -415,7 +449,7 @@ export function ImportarNfe() {
                     </Stack>
                   ))}
                   <Box>
-                    <Button size="small" onClick={() => setDuplicatas([...duplicatas, { numero: String(duplicatas.length + 1).padStart(3, '0'), vencimento: previa.emissao, valor: '0.00' }])}>
+                    <Button size="small" onClick={() => setDuplicatas([...duplicatas, { numero: String(duplicatas.length + 1).padStart(3, '0'), vencimento: previa.emissao, valor: saldoRestante() }])}>
                       Adicionar duplicata
                     </Button>
                   </Box>
@@ -441,7 +475,7 @@ export function ImportarNfe() {
             ) : null}
 
             <Stack direction="row" spacing={1} sx={{ mt: 3 }}>
-              <Button variant="contained" data-testid="nfe-confirmar" disabled={confirmar.isPending || itemInvalido || semCategoria} onClick={() => void gravar()}>
+              <Button variant="contained" data-testid="nfe-confirmar" disabled={confirmar.isPending || itemInvalido || semCategoria || lucroInvalido || duplicataInvalida} onClick={() => void gravar()}>
                 Confirmar importação
               </Button>
               <Button onClick={() => setPrevia(null)}>Cancelar</Button>

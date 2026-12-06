@@ -253,7 +253,7 @@ export function EstoquePage() {
       </TabPanel>
       {podeImportarNfe ? (
         <TabPanel value={tab} index={3}>
-          <ImportarNfe />
+          <ImportarNfe onVerMovimentacoes={() => setTab(1)} />
         </TabPanel>
       ) : null}
     </Box>

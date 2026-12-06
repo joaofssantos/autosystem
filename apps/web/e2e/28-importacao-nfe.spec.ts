@@ -140,3 +140,92 @@ test('quem não tem permissão (mecânico) não vê a aba Importar NF-e', async 
   await expect(page.getByRole('tab', { name: 'Importar NF-e' })).toHaveCount(0);
   await page.evaluate(() => localStorage.removeItem('dev-role'));
 });
+
+
+async function lerNota(page: import('@playwright/test').Page, nome: string, conteudo: Buffer) {
+  await loginMock(page);
+  await page.goto('/estoque');
+  await page.getByRole('tab', { name: 'Importar NF-e' }).click();
+  await page.getByTestId('nfe-arquivo').setInputFiles({ name: nome, mimeType: 'text/xml', buffer: conteudo });
+  await page.getByRole('button', { name: 'Ler nota' }).click();
+  await expect(page.getByTestId('nfe-previa')).toBeVisible();
+}
+
+test('R2/M1 — item CRIAR exige o lucro padrão: Confirmar desabilitado até preencher', async ({ page, request }) => {
+  const numero = unico();
+  const xml = montarNfe({
+    numero,
+    cnpjEmitente: cnpj(String(randomInt(100000000000, 899999999999))),
+    cnpjDest: await cnpjDaOficina(request),
+    itens: [{ cProd: `LP-${numero}`, xProd: `Peça sem preço ${numero}`, qCom: '1.0000', vUnCom: '50.0000', vProd: '50.00' }],
+  });
+  await lerNota(page, `nota-${numero}.xml`, Buffer.from(xml, 'utf8'));
+  const confirmar = page.getByTestId('nfe-confirmar');
+  await expect(page.getByTestId('nfe-item-1')).toContainText('Informe o lucro padrão');
+  await expect(confirmar).toBeDisabled();
+  await page.getByTestId('nfe-item-1').getByLabel('Lucro padrão (%)').fill('30');
+  await expect(confirmar).toBeEnabled();
+  await page.getByTestId('nfe-item-1').getByLabel('Lucro padrão (%)').fill('0');
+  await expect(confirmar).toBeDisabled();
+});
+
+test('R2/m4 — mudar um parâmetro depois da prévia limpa a prévia (gerar de novo)', async ({ page, request }) => {
+  const numero = unico();
+  const xml = montarNfe({
+    numero,
+    cnpjEmitente: cnpj(String(randomInt(100000000000, 899999999999))),
+    cnpjDest: await cnpjDaOficina(request),
+    itens: [{ cProd: `PM-${numero}`, xProd: `Peça param ${numero}`, qCom: '1.0000', vUnCom: '50.0000', vProd: '50.00' }],
+  });
+  await lerNota(page, `nota-${numero}.xml`, Buffer.from(xml, 'utf8'));
+  await page.getByLabel('Considerar desconto no custo').click();
+  await expect(page.getByTestId('nfe-previa')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Ler nota' }).click();
+  await expect(page.getByTestId('nfe-previa')).toBeVisible();
+  await page.getByLabel('Lançar no financeiro').click();
+  await expect(page.getByTestId('nfe-previa')).toHaveCount(0);
+});
+
+test('R2/m2 — "Adicionar duplicata" propõe o saldo restante, nunca 0.00; valor vazio/zero bloqueia', async ({ page, request }) => {
+  const numero = unico();
+  const xml = montarNfe({
+    numero,
+    cnpjEmitente: cnpj(String(randomInt(100000000000, 899999999999))),
+    cnpjDest: await cnpjDaOficina(request),
+    itens: [{ cProd: `DP-${numero}`, xProd: `Peça dup ${numero}`, qCom: '1.0000', vUnCom: '100.0000', vProd: '100.00' }],
+    duplicatas: [{ nDup: '001', dVenc: '2027-01-10', vDup: '60.00' }],
+  });
+  await lerNota(page, `nota-${numero}.xml`, Buffer.from(xml, 'utf8'));
+  await page.getByTestId('nfe-item-1').getByLabel('Lucro padrão (%)').fill('30');
+  await page.getByRole('button', { name: 'Adicionar duplicata' }).click();
+  await expect(page.getByTestId('nfe-dup-valor-1')).toHaveValue('40.00');
+  await page.getByTestId('nfe-dup-valor-1').fill('0');
+  await expect(page.getByTestId('nfe-confirmar')).toBeDisabled();
+  await page.getByTestId('nfe-dup-valor-1').fill('40.00');
+  await expect(page.getByTestId('nfe-confirmar')).toBeEnabled();
+  // Sem saldo restante: a nova duplicata nasce vazia (e bloqueia).
+  await page.getByRole('button', { name: 'Adicionar duplicata' }).click();
+  await expect(page.getByTestId('nfe-dup-valor-2')).toHaveValue('');
+  await expect(page.getByTestId('nfe-confirmar')).toBeDisabled();
+});
+
+test('R2/m3 — XML em ISO-8859-1 é importado com o acento certo e "Ver movimentações" abre a aba de Movimentações', async ({ page, request }) => {
+  const numero = unico();
+  const nome = `Óleo câmbio ação ${numero}`;
+  const utf = montarNfe({
+    numero,
+    cnpjEmitente: cnpj(String(randomInt(100000000000, 899999999999))),
+    cnpjDest: await cnpjDaOficina(request),
+    itens: [{ cProd: `LT-${numero}`, xProd: nome, qCom: '1.0000', vUnCom: '50.0000', vProd: '50.00' }],
+  });
+  const latin = Buffer.from(utf.replace('encoding="UTF-8"', 'encoding="ISO-8859-1"'), 'latin1');
+  await lerNota(page, `nota-${numero}.xml`, latin);
+  await expect(page.getByTestId('nfe-item-1')).toContainText(nome);
+  await page.getByTestId('nfe-item-1').getByLabel('Lucro padrão (%)').fill('30');
+  await page.getByTestId('nfe-confirmar').click();
+  await expect(page.getByTestId('nfe-resultado')).toContainText('1 produto(s) criado(s)');
+  const busca = await lerJson<{ data: Array<{ nome: string }> }>(request, `/api/v1/estoque/produtos?search=${encodeURIComponent(numero)}`);
+  expect(busca.data.map((p) => p.nome)).toContain(nome);
+  await page.getByRole('button', { name: 'Ver movimentações do estoque' }).click();
+  await expect(page.getByRole('tab', { name: 'Movimentações' })).toHaveAttribute('aria-selected', 'true');
+});
