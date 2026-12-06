@@ -67,6 +67,18 @@ async function assegurarFornecedor(tx: Prisma.TransactionClient, fornecedorId: s
   if (!f) throw new ValidationError('Fornecedor não encontrado ou inativo');
 }
 
+/**
+ * W3-B: tipo de OS escolhido deve ser ativo e do tenant (a conexão já é do schema dele). Reenviar o tipo que a OS
+ * já tem é sempre válido — mesmo inativo — para não travar a edição de outros dados de uma OS antiga (D-W3B-2).
+ */
+async function assegurarTipoOs(tx: Prisma.TransactionClient, tipoOsId: string, gravado?: string | null) {
+  if (gravado && tipoOsId === gravado) return;
+  const t = await tx.tipoOs.findFirst({ where: { id: tipoOsId, deletedAt: null, ativo: true }, select: { id: true } });
+  if (!t) throw new ValidationError('Tipo de OS não encontrado ou inativo');
+}
+
+const TIPO_OS_RESUMO = { select: { id: true, nome: true, ativo: true } } as const;
+
 type NextOsNumberResult = { numero: string; seq: number };
 type DbClient = Prisma.TransactionClient | PrismaClient;
 
@@ -118,6 +130,16 @@ export class OsService {
       ...(params.status ? { status: params.status } : {}),
       ...(params.clienteId ? { clienteId: params.clienteId } : {}),
       ...(params.veiculoId ? { veiculoId: params.veiculoId } : {}),
+      ...(params.prioridade ? { prioridade: true } : {}),
+      ...(params.tipoOsId ? { tipoOsId: params.tipoOsId === 'sem-tipo' ? null : params.tipoOsId } : {}),
+      ...(params.search
+        ? {
+            OR: [
+              { controleInterno: { contains: params.search, mode: 'insensitive' as const } },
+              { numero: { contains: params.search, mode: 'insensitive' as const } },
+            ],
+          }
+        : {}),
       ...(from || to
         ? {
             createdAt: {
@@ -132,10 +154,13 @@ export class OsService {
       this.prisma.ordemServico.count({ where }),
       this.prisma.ordemServico.findMany({
         where,
-        orderBy: { createdAt: 'desc' },
+        // W3-B: prioritárias primeiro; dentro de cada grupo a ordem de sempre (mais nova primeiro). `id` desempata:
+        // sem ele, linhas com o mesmo createdAt poderiam repetir/sumir entre páginas.
+        orderBy: [{ prioridade: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
         skip: (params.page - 1) * params.pageSize,
         take: params.pageSize,
         include: {
+          tipoOs: { select: { id: true, nome: true } },
           cliente: { select: { id: true, nome: true } },
           veiculo: { select: { id: true, placa: true, marca: true, modelo: true } },
         },
@@ -149,6 +174,7 @@ export class OsService {
     const os = await this.prisma.ordemServico.findFirst({
       where: { id, deletedAt: null },
       include: {
+        tipoOs: TIPO_OS_RESUMO,
         cliente: true,
         veiculo: true,
         grupos: { orderBy: { ordem: 'asc' } },
@@ -266,6 +292,7 @@ export class OsService {
   /** Criação da OS dentro de uma transação já aberta (usada também por "Abrir OS" da agenda). */
   async criarNaTransacao(tx: Prisma.TransactionClient, data: CriarOsBody, userId: string) {
     await this.verificarInadimplencia(data.clienteId, tx);
+    if (data.tipoOsId) await assegurarTipoOs(tx, data.tipoOsId);
     const { numero } = await this.nextOsNumero(tx);
 
     const os = await tx.ordemServico.create({
@@ -280,6 +307,10 @@ export class OsService {
         status: 'ABERTA',
         createdBy: userId,
         desconto: toDecimal(0),
+        tipoOsId: data.tipoOsId ?? null,
+        prioridade: data.prioridade ?? false,
+        nivelTanque: data.nivelTanque ?? null,
+        controleInterno: data.controleInterno ?? null,
       },
     });
 
@@ -323,6 +354,17 @@ export class OsService {
 
     const updated = await this.prisma.$transaction(async (tx) => {
       await travarOs(tx, id);
+      // W3-B: campos de cabeçalho (tipo, prioridade, tanque, controle interno). Não mexem em total, estoque, comissão
+      // nem títulos: valem em qualquer status, menos OS cancelada (excluída já é 404).
+      const mexeCabecalho =
+        data.tipoOsId !== undefined || data.prioridade !== undefined || data.nivelTanque !== undefined || data.controleInterno !== undefined;
+      if (mexeCabecalho) {
+        const cab = await tx.ordemServico.findUniqueOrThrow({ where: { id }, select: { status: true, tipoOsId: true } });
+        if (cab.status === 'CANCELADA') {
+          throw new BusinessRuleError('OS cancelada: tipo, prioridade, tanque e controle interno não podem ser alterados');
+        }
+        if (data.tipoOsId) await assegurarTipoOs(tx, data.tipoOsId, cab.tipoOsId);
+      }
       if (typeof data.desconto === 'number') {
         // Só desconto NOVO é checado: reenviar o já gravado não trava a edição de outros campos.
         const atual = await tx.ordemServico.findUniqueOrThrow({ where: { id } });
@@ -339,8 +381,13 @@ export class OsService {
           ...(data.observacoes !== undefined ? { observacoes: data.observacoes ?? null } : {}),
           ...(data.previsaoEntrega !== undefined ? { previsaoEntrega: data.previsaoEntrega ? new Date(data.previsaoEntrega) : null } : {}),
           ...(typeof data.desconto === 'number' ? { desconto: toDecimal(data.desconto) } : {}),
+          ...(data.tipoOsId !== undefined ? { tipoOsId: data.tipoOsId } : {}),
+          ...(data.prioridade !== undefined ? { prioridade: data.prioridade } : {}),
+          ...(data.nivelTanque !== undefined ? { nivelTanque: data.nivelTanque } : {}),
+          ...(data.controleInterno !== undefined ? { controleInterno: data.controleInterno } : {}),
           updatedBy: userId,
         },
+        include: { tipoOs: TIPO_OS_RESUMO },
       });
 
       if (typeof data.desconto !== 'number') return gravar();

@@ -20,6 +20,7 @@ type PatioStatusRow = {
   inicio: Date | null;
   tempo_minutos: number | null;
   numero_os: string | null;
+  prioridade: boolean | null;
   placa: string | null;
   modelo: string | null;
   marca: string | null;
@@ -47,6 +48,7 @@ export class PatioService {
         a.inicio,
         EXTRACT(EPOCH FROM (NOW() - a.inicio))/60 as tempo_minutos,
         os.numero as numero_os,
+        os.prioridade as prioridade,
         ve.placa,
         ve.modelo,
         ve.marca,
@@ -74,6 +76,7 @@ export class PatioService {
               id: r.alocacao_id,
               ordemServicoId: r.ordem_servico_id,
               numeroOs: r.numero_os,
+              prioridade: r.prioridade === true,
               veiculo: { placa: r.placa, modelo: r.modelo, marca: r.marca },
               cliente: { nome: r.cliente_nome },
               funcionario: r.funcionario_nome ? { nome: r.funcionario_nome } : null,

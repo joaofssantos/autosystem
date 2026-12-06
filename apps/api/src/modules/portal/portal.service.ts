@@ -107,6 +107,9 @@ export class PortalService {
         status: true,
         createdAt: true,
         updatedAt: true,
+        // W3-B: o cliente vê o tanque e o tipo; controle interno e prioridade são dados internos e NUNCA saem aqui.
+        nivelTanque: true,
+        tipoOs: { select: { nome: true } },
         veiculo: { select: { placa: true, marca: true, modelo: true } },
         desconto: true,
         total: true,

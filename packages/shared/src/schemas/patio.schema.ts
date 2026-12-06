@@ -38,6 +38,8 @@ export const VagaStatusSchema = z.object({
       id: z.string(),
       ordemServicoId: z.string(),
       numeroOs: z.string(),
+      /** W3-B: OS prioritária ganha destaque no card. */
+      prioridade: z.boolean().optional(),
       veiculo: z.object({ placa: z.string(), modelo: z.string(), marca: z.string() }),
       cliente: z.object({ nome: z.string() }),
       funcionario: z.object({ nome: z.string() }).nullable(),

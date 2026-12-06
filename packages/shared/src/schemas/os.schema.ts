@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { KM_MAX } from './preventiva.schema.js';
+import { CamposCabecalhoOsSchema } from './tipo-os.schema.js';
 
 export const CriarOsSchema = z.object({
   clienteId: z.string().uuid(),
@@ -11,7 +12,7 @@ export const CriarOsSchema = z.object({
   previsaoEntrega: z.string().datetime().optional(),
   vagaId: z.string().uuid().optional(),
   funcionarioId: z.string().uuid().optional(),
-});
+}).merge(CamposCabecalhoOsSchema);
 
 export type CriarOsInput = z.input<typeof CriarOsSchema>;
 export type CriarOs = z.infer<typeof CriarOsSchema>;

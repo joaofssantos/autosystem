@@ -47,7 +47,7 @@ export const ClientesQuerySchema = PeriodoQuerySchema.extend({
 export type ClientesQuery = z.infer<typeof ClientesQuerySchema>;
 
 export const ExportarBodySchema = z.object({
-  tipo: z.enum(['produtividade', 'financeiro', 'dre', 'estoque', 'clientes', 'veiculo']),
+  tipo: z.enum(['produtividade', 'financeiro', 'dre', 'estoque', 'clientes', 'veiculo', 'faturamento-tipo']),
   formato: z.enum(['csv', 'pdf']).default('csv'),
   filtros: z.record(z.unknown()).default({}),
 });

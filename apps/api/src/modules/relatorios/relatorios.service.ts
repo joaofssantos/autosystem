@@ -1,7 +1,8 @@
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { NotFoundError } from '../../lib/errors.js';
-import { custoCompraOsSql } from './cmv-compra-os.js';
-import { hoje } from '../financeiro/financeiro.money.js';
+import { custoCompraOsSql, QUANDO_OS } from './cmv-compra-os.js';
+import { dec, fmt, hoje } from '../financeiro/financeiro.money.js';
+import type { FaturamentoPorTipoDTO } from '@oficina/shared';
 import type { ClientesQuery, DreQuery, EstoqueQuery, FinanceiroQuery, ProdutividadeQuery } from './relatorios.schema.js';
 
 function dataCalendarioSP(valor: string, sufixoSoData: string): string {
@@ -163,6 +164,38 @@ export class RelatoriosService {
         recebidoNoPeriodo: r.recebido.toNumber(),
       },
     };
+  }
+
+  /**
+   * W3-B / D-W3B-5 — faturamento por tipo de OS. UMA consulta, a mesma regra de data do J2 (receita reconhecida no
+   * faturamento; sem faturar, na entrega — `QUANDO_OS`), com cancelada e excluída fora. O `total` da OS já exclui os
+   * itens reprovados (W1-7). Sem custo nem margem. "Sem tipo" é a linha com `tipoId` nulo; tipo inativo continua aparecendo.
+   */
+  async faturamentoPorTipo(params: FinanceiroQuery): Promise<{ data: FaturamentoPorTipoDTO }> {
+    const de = new Date(params.de);
+    const ate = new Date(params.ate);
+    const rows = await this.prisma.$queryRaw<
+      Array<{ tipo_id: string | null; nome: string | null; ativo: boolean | null; quantidade: bigint; total: Prisma.Decimal }>
+    >`
+      SELECT o.tipo_os_id AS tipo_id, t.nome, t.ativo, COUNT(*)::bigint AS quantidade, COALESCE(SUM(o.total), 0) AS total
+        FROM ordens_servico o
+        LEFT JOIN tipos_os t ON t.id = o.tipo_os_id
+       WHERE (o.status = 'ENTREGUE' OR o.faturada_em IS NOT NULL)
+         AND o.status <> 'CANCELADA'
+         AND o.deleted_at IS NULL
+         AND ${QUANDO_OS} BETWEEN ${de} AND ${ate}
+       GROUP BY o.tipo_os_id, t.nome, t.ativo
+       ORDER BY COALESCE(SUM(o.total), 0) DESC, t.nome ASC NULLS LAST
+    `;
+    const linhas = rows.map((r) => ({
+      tipoId: r.tipo_id,
+      nome: r.tipo_id ? (r.nome ?? '—') : 'Sem tipo',
+      ativo: r.tipo_id ? r.ativo : null,
+      quantidade: Number(r.quantidade),
+      total: fmt(dec(r.total)),
+    }));
+    const total = rows.reduce((a, r) => a.plus(dec(r.total)), dec(0));
+    return { data: { linhas, totais: { quantidade: linhas.reduce((a, l) => a + l.quantidade, 0), total: fmt(total) } } };
   }
 
   async dre(params: DreQuery) {
