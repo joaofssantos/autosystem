@@ -8,6 +8,7 @@ import { ZodError } from 'zod';
 import { BusinessRuleError, ConflictError, ForbiddenError, TooManyRequestsError, NotFoundError, ValidationError } from './lib/errors.js';
 import { env } from './lib/env.js';
 import { TenantInvalidoError } from './lib/prisma-tenant.js';
+import { registrarRemocaoDeCusto } from './lib/custo.js';
 import { registrarLiberacaoTenant } from './middleware/tenant.middleware.js';
 import { clientesRoutes } from './modules/clientes/clientes.routes.js';
 import { veiculosRoutes } from './modules/veiculos/veiculos.routes.js';
@@ -31,6 +32,7 @@ import { notificacoesRoutes } from './modules/notificacoes/notificacoes.routes.j
 import { financeiroRoutes } from './modules/financeiro/financeiro.routes.js';
 import { agendaRoutes } from './modules/agenda/agenda.routes.js';
 import { preventivaRoutes } from './modules/preventiva/preventiva.routes.js';
+import { restaurarRoutes } from './modules/restaurar/restaurar.routes.js';
 import { balcaoRoutes } from './modules/balcao/balcao.routes.js';
 import { pagarRoutes } from './modules/financeiro/pagar.routes.js';
 import { registerEstoqueAlertaJob } from './jobs/estoque-alerta.job.js';
@@ -59,6 +61,8 @@ await app.register(rateLimit, { max: env.RATE_LIMIT_MAX, timeWindow: '1 minute' 
 
 // Devolve ao cache o cliente do tenant reservado pela requisição (ver vincularTenant).
 registrarLiberacaoTenant(app);
+// W2-9: quem não tem `custo:ver` nunca recebe custo/margem (remoção na API, não só na tela).
+registrarRemocaoDeCusto(app);
 
 app.setErrorHandler((err, req, reply) => {
   // H2: corpo JSON malformado/vazio (erro de parse do Fastify) é erro do cliente, não 500.
@@ -70,6 +74,20 @@ app.setErrorHandler((err, req, reply) => {
     return reply.status(400).send({
       error: { code: 'INVALID_JSON', message: 'Corpo da requisição não é um JSON válido' },
     });
+  }
+
+  // I1 (W2-9): outros erros 4xx do Fastify (413 corpo grande, 415 media type...) respondem com o próprio status.
+  const statusFastify = (err as { statusCode?: number }).statusCode;
+  if (codigoFastify.startsWith('FST_ERR_') && statusFastify && statusFastify >= 400 && statusFastify < 500) {
+    const codigo =
+      statusFastify === 413 ? 'PAYLOAD_TOO_LARGE' : statusFastify === 415 ? 'UNSUPPORTED_MEDIA_TYPE' : 'BAD_REQUEST';
+    const mensagem =
+      statusFastify === 413
+        ? 'Corpo da requisição maior que o limite permitido'
+        : statusFastify === 415
+          ? 'Tipo de conteúdo não suportado'
+          : 'Requisição inválida';
+    return reply.status(statusFastify).send({ error: { code: codigo, message: mensagem } });
   }
 
   if (err instanceof ZodError) {
@@ -154,6 +172,7 @@ await app.register(pagarRoutes, { prefix: '/api/v1' });
 await app.register(agendaRoutes, { prefix: '/api/v1' });
 await app.register(preventivaRoutes, { prefix: '/api/v1' });
 await app.register(balcaoRoutes, { prefix: '/api/v1' });
+await app.register(restaurarRoutes, { prefix: '/api/v1' });
 
 // Rota pública (sem auth/tenant middleware)
 await app.register(dviPublicRoutes);

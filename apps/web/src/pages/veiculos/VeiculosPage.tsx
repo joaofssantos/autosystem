@@ -6,6 +6,7 @@ import { Link, useNavigate } from 'react-router-dom';
 
 import { ConfirmDialog } from '../../components/ConfirmDialog.js';
 import { useDeletarVeiculo, useVeiculos } from '../../hooks/useVeiculos.js';
+import { ExcluidosButton } from '../../components/ExcluidosButton.js';
 
 type Row = {
   id: string;
@@ -79,6 +80,7 @@ export function VeiculosPage() {
           Veículos
         </Typography>
         <Stack direction="row" spacing={1}>
+          <ExcluidosButton recurso="veiculos" rotulo="Veículos" rota="/api/v1/veiculos" colunas={[{ titulo: 'Placa', valor: (l) => String(l.placa ?? '') }, { titulo: 'Veículo', valor: (l) => `${String(l.marca ?? '')} ${String(l.modelo ?? '')}`.trim() }, { titulo: 'Cliente', valor: (l) => String((l.cliente as { nome?: string } | undefined)?.nome ?? '') }]} />
           <TextField size="small" label="Buscar" value={search} onChange={(e) => setSearch(e.target.value)} />
           <Button
             data-testid="btn-novo-veiculo"

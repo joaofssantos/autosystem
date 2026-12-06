@@ -44,6 +44,15 @@ export async function pagarRoutes(app: FastifyInstance) {
     ),
   );
 
+  // Só o dono (config:write) escolhe a categoria "de comissões".
+  app.put('/financeiro/categorias/:id/comissao', pre('config:write'), async (req) =>
+    new CategoriasService(req.prisma!).definirComissao(
+      idDe(req.params),
+      z.object({ comissao: z.boolean() }).parse(req.body).comissao,
+      req.user!.id,
+    ),
+  );
+
   app.delete('/financeiro/categorias/:id', pre('financeiro:config'), async (req) =>
     new CategoriasService(req.prisma!).remover(idDe(req.params), req.user!.id),
   );

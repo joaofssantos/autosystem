@@ -6,6 +6,7 @@ import type {
 } from '@oficina/shared';
 import type { z } from 'zod';
 
+import { CHAVE_COMISSAO } from './financeiro.seed.js';
 import { BusinessRuleError, ConflictError, NotFoundError } from '../../lib/errors.js';
 
 type CriarBody = z.infer<typeof CategoriaFinanceiraSchema>;
@@ -21,6 +22,7 @@ function dto(c: CategoriaFinanceira): CategoriaFinanceiraDTO {
     natureza: c.natureza,
     tipoGasto: c.tipoGasto,
     ativa: c.ativa,
+    comissao: c.chaveSistema === CHAVE_COMISSAO,
   };
 }
 
@@ -108,6 +110,24 @@ export class CategoriasService {
       },
     });
     return { data: dto(c), message: 'Categoria atualizada' };
+  }
+
+  /** Minor 2 (W2-9): o dono marca qual categoria de despesa é a "de comissões" (no máximo uma; marcar outra move a marca). */
+  async definirComissao(id: string, comissao: boolean, userId: string) {
+    const atual = await this.buscar(id);
+    if (comissao && atual.tipo !== 'DESPESA') throw new BusinessRuleError('Só categoria de despesa pode ser a de comissões');
+    const c = await this.prisma.$transaction(async (tx) => {
+      if (!comissao) {
+        if (atual.chaveSistema !== CHAVE_COMISSAO) return atual;
+        return tx.categoriaFinanceira.update({ where: { id }, data: { chaveSistema: null, updatedBy: userId } });
+      }
+      await tx.categoriaFinanceira.updateMany({
+        where: { chaveSistema: CHAVE_COMISSAO, id: { not: id } },
+        data: { chaveSistema: null, updatedBy: userId },
+      });
+      return tx.categoriaFinanceira.update({ where: { id }, data: { chaveSistema: CHAVE_COMISSAO, updatedBy: userId } });
+    });
+    return { data: dto(c), message: comissao ? 'Categoria de comissões definida' : 'Categoria de comissões desmarcada' };
   }
 
   async remover(id: string, userId: string) {

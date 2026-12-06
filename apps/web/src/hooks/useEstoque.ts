@@ -100,6 +100,8 @@ export function usePedidos(params: ListarPedidosParams) {
   return useQuery({
     queryKey: keys.pedidos(params),
     queryFn: () => listarPedidos(params),
+    // Mantém o total da página anterior enquanto carrega: sem isso rowCount vira 0 e o grid volta para a página 1.
+    placeholderData: (prev) => prev,
   });
 }
 

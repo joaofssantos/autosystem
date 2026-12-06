@@ -1,5 +1,5 @@
 import { Prisma, type PrismaClient, type TipoOsItem } from '@prisma/client';
-import type { FonteLimite, LimiteEfetivo, LimitesEfetivos } from '@oficina/shared';
+import { hasPermission, type FonteLimite, type LimiteEfetivo, type LimitesEfetivos, type Role } from '@oficina/shared';
 
 import { BusinessRuleError } from '../../lib/errors.js';
 
@@ -7,6 +7,10 @@ import { BusinessRuleError } from '../../lib/errors.js';
 // Vale o menor entre as fontes preenchidas (oficina, usuário, cliente); o dono não é limitado.
 
 export type QuemGrava = { id: string; role: string };
+
+/** W2-9 / D-W29-3: passar do limite de desconto é a permissão nomeada `desconto:acima-limite` (hoje: dono). */
+export const podeDescontoAcimaDoLimite = (quem: QuemGrava): boolean =>
+  hasPermission(quem.role as Role, 'desconto:acima-limite');
 
 type Colunas = { limiteDescontoPecas: Prisma.Decimal | null; limiteDescontoServicos: Prisma.Decimal | null } | null;
 
@@ -27,7 +31,7 @@ export async function limitesEfetivos(
   /** Nulo: venda de balcão sem cliente (fonte "cliente" não se aplica). */
   clienteId: string | null,
 ): Promise<LimitesEfetivos> {
-  if (quem.role === 'owner') return { pecas: null, servicos: null, geral: null };
+  if (podeDescontoAcimaDoLimite(quem)) return { pecas: null, servicos: null, geral: null };
 
   const [oficina, usuario, cliente] = await Promise.all([
     db.configuracao.findFirst({ select: SELECT }),
@@ -119,7 +123,7 @@ export async function comTetoEfetivo<T>(
   osId: string,
   gravar: () => Promise<T>,
 ): Promise<T> {
-  if (quem.role === 'owner') return gravar();
+  if (podeDescontoAcimaDoLimite(quem)) return gravar();
   const { clienteId } = await tx.ordemServico.findUniqueOrThrow({ where: { id: osId }, select: { clienteId: true } });
   const limites = await limitesEfetivos(tx, quem, clienteId);
   if (!limites.geral) return gravar();

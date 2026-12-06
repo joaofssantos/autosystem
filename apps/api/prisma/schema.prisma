@@ -1021,6 +1021,8 @@ model CategoriaFinanceira {
   tipo       TipoCategoriaFinanceira
   natureza   NaturezaGasto?
   tipoGasto  TipoGasto?              @map("tipo_gasto")
+  // W2-9/I5: marcação estável de categoria de sistema (não depende do título editável). Ex.: COMISSAO_FUNCIONARIO.
+  chaveSistema String?               @unique @map("chave_sistema")
   ativa      Boolean                 @default(true)
   createdAt  DateTime                @default(now()) @map("created_at")
   updatedAt  DateTime                @updatedAt @map("updated_at")

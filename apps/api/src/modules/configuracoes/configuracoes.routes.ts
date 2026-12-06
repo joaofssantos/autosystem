@@ -5,10 +5,12 @@ import { hasPermission } from '@oficina/shared';
 
 import { ForbiddenError } from '../../lib/errors.js';
 import { authMiddleware, requirePermission, tenantMiddleware } from '../../middleware/tenant.middleware.js';
-import { ConfiguracaoService } from './configuracoes.service.js';
+import { ConfiguracaoService, mascararSegredos } from './configuracoes.service.js';
 import { AtualizarConfiguracaoBodySchema, LogoBodySchema } from './configuracoes.schema.js';
 
 const CAMPOS_INDICADORES: ReadonlySet<string> = new Set(['inicioApuracao', 'metaLucroEquipe']);
+
+const podeVerSegredos = (role: Parameters<typeof hasPermission>[0]) => hasPermission(role, 'config:segredos');
 
 export async function configuracoesRoutes(app: FastifyInstance) {
   app.get(
@@ -16,7 +18,8 @@ export async function configuracoesRoutes(app: FastifyInstance) {
     { preHandler: [authMiddleware, tenantMiddleware, requirePermission('config:read')] },
     async (req) => {
       const service = new ConfiguracaoService(req.prisma!);
-      return service.buscar();
+      const r = await service.buscar();
+      return podeVerSegredos(req.user!.role) ? r : { ...r, data: mascararSegredos(r.data) };
     },
   );
 
@@ -37,7 +40,8 @@ export async function configuracoesRoutes(app: FastifyInstance) {
         endereco: body.endereco as Prisma.InputJsonValue | undefined,
         ...(inicioApuracao !== undefined ? { inicioApuracao: inicioApuracao === null ? null : new Date(`${inicioApuracao}T00:00:00.000Z`) } : {}),
       };
-      return service.atualizar(data, req.user!.id);
+      const r = await service.atualizar(data, req.user!.id);
+      return podeVerSegredos(req.user!.role) ? r : { ...r, data: mascararSegredos(r.data) };
     },
   );
 

@@ -27,6 +27,9 @@ const FORMAS: FormaPadrao[] = [
   { nome: 'Transferência', tipo: 'TRANSFERENCIA', conta: 'Conta Corrente', maxParcelas: 1, diasPrimeiroVencimento: 0, intervaloDias: 30, baixaAutomatica: true },
 ];
 
+/** Marcação estável da categoria cujas contas pagas não entram no CF dos indicadores (a comissão entra pela data de geração). */
+export const CHAVE_COMISSAO = 'COMISSAO_FUNCIONARIO';
+
 const CATEGORIAS = [
   { titulo: 'Custo fixo', cor: '#1565c0', natureza: 'FIXA', tipoGasto: 'CUSTO' },
   { titulo: 'Custo variável', cor: '#00897b', natureza: 'VARIAVEL', tipoGasto: 'CUSTO' },
@@ -70,12 +73,19 @@ export async function seedFinanceiroPadrao(prisma: PrismaClient, createdBy = 'se
     criadas += 1;
   }
 
+  // Só um tenant NOVO (nenhuma categoria, nem excluída) recebe a marcação de comissões. Em tenant existente o
+  // seed nunca cria nem altera a marcação: a escolha do dono (renomear, trocar, desmarcar) é preservada.
+  const tenantNovo = (await prisma.categoriaFinanceira.count()) === 0;
   for (const c of CATEGORIAS) {
     // Inclui as excluídas na busca: o seed não recria uma categoria que o usuário removeu.
     const existente = await prisma.categoriaFinanceira.findFirst({
       where: { titulo: { equals: c.titulo, mode: 'insensitive' } },
     });
-    if (!existente) await prisma.categoriaFinanceira.create({ data: { ...c, tipo: 'DESPESA', createdBy } });
+    if (existente) continue;
+    const marcar = tenantNovo && c.titulo === 'Comissão funcionário';
+    await prisma.categoriaFinanceira.create({
+      data: { ...c, tipo: 'DESPESA', createdBy, ...(marcar ? { chaveSistema: CHAVE_COMISSAO } : {}) },
+    });
   }
 
   return { contas: CONTAS.length, formas: FORMAS.length, formasCriadas: criadas };

@@ -10,12 +10,14 @@ import {
 
 import { ValidationError } from '../../lib/errors.js';
 import { dec, deDate, fmt, FUSO_OFICINA, hoje as hojeSP } from '../financeiro/financeiro.money.js';
+import { CHAVE_COMISSAO } from '../financeiro/financeiro.seed.js';
 import { recebidoNoPeriodo } from '../financeiro/visao.service.js';
 
 // Indicadores econômicos (W2-5, j-20261206-de). Regime de caixa por mês civil em America/Sao_Paulo.
 // Agregações no SQL; contas em Decimal até a resposta (centavos arredondados só na saída).
 //   R   = recebido (mesma fonte da visão financeira, W1-5)
-//   CF  = contas a pagar pagas de categoria VARIAVEL + comissões geradas no mês
+//   CF  = contas a pagar pagas de categoria VARIAVEL + comissões geradas no mês (a categoria de sistema
+//         "Comissão funcionário" fica fora: a comissão já entra pela data em que foi gerada — I5)
 //   CO  = contas a pagar pagas de categoria FIXA ou sem natureza (conservador)
 //   MC = R − CF · LLC = R − (CF + CO) · IMC = ΣMC ÷ ΣR · PE = CO médio ÷ IMC · OB = MDP ÷ (1 − meta/100)
 
@@ -65,6 +67,10 @@ export class IndicadoresService {
     const ateSolic = q.ate ?? mesCorrente;
     const deSolic = q.de ?? somaMeses(ateSolic, -11);
     if (diffMeses(deSolic, ateSolic) < 0) throw new ValidationError('O mês final não pode ser anterior ao mês inicial');
+    // I4 (W2-9): período inteiro no futuro não tem o que apurar (e o mês final ajustado ficaria antes do inicial).
+    if (diffMeses(mesCorrente, deSolic) > 0) {
+      throw new ValidationError(`O período informado está inteiramente no futuro (o mês corrente é ${mesCorrente}).`);
+    }
     if (diffMeses(deSolic, ateSolic) + 1 > INDICADORES_MESES_MAX) {
       throw new ValidationError(`Período máximo de ${INDICADORES_MESES_MAX} meses por consulta`);
     }
@@ -92,14 +98,26 @@ export class IndicadoresService {
         if (!inicio) avisos.push('Configure o início da apuração em Configurações para limitar o período analisado.');
         if (meta === null) avisos.push('Configure a meta de lucro da equipe em Configurações para ver o Objetivo.');
 
-        const semNatureza = await tx.categoriaFinanceira.count({
-          where: { tipo: 'DESPESA', natureza: null, deletedAt: null, ativa: true },
-        });
+        const meses = listaMeses(de, ate);
+
+        // I3 (W2-9): só as categorias sem natureza que tiveram baixa no período — as que de fato entram no CO.
+        const semNatureza = meses.length ? await this.contarSemNatureza(tx, `${de}-01`, ultimoDia(ate)) : 0;
         if (semNatureza > 0) {
           avisos.push(`${semNatureza} categoria(s) de despesa sem natureza (fixa/variável): contam como custo de operação.`);
         }
+        // I5 (W2-9): a comissão já entra pela data em que foi gerada; contas pagas na categoria de sistema ficam fora do CF.
+        const comissaoPaga = meses.length ? await this.contarPagasComissao(tx, `${de}-01`, ultimoDia(ate)) : { n: 0, titulo: '' };
+        if (comissaoPaga.n > 0) {
+          avisos.push(
+            `${comissaoPaga.n} conta(s) paga(s) na categoria "${comissaoPaga.titulo}" ficam fora do CF: a comissão já entra pela data em que foi gerada.`,
+          );
+        }
 
-        const meses = listaMeses(de, ate);
+        // Minor 2: sem categoria marcada como "de comissões", a comissão paga cai no CF/CO como despesa comum.
+        if (meses.length && !(await this.haCategoriaComissao(tx))) {
+          avisos.push('Nenhuma categoria de despesa marcada como "de comissões": o dono pode marcá-la em Financeiro › Categorias.');
+        }
+
         const dados = meses.length ? await this.series(tx, de, ate, meses) : null;
         const dto = this.montar(meses, dados, mesCorrente, meta);
 
@@ -131,6 +149,37 @@ export class IndicadoresService {
     );
   }
 
+  private async contarSemNatureza(tx: Tx, dia0: string, dia1: string): Promise<number> {
+    const [r] = await tx.$queryRaw<Array<{ n: bigint }>>(Prisma.sql`
+      SELECT COUNT(DISTINCT c.id) AS n
+        FROM baixas_pagar b
+        JOIN titulos_pagar t ON t.id = b.titulo_id
+        JOIN categorias_financeiras c ON c.id = t.categoria_id
+       WHERE b.estornada_em IS NULL
+         AND c.natureza IS NULL
+         AND c.chave_sistema IS DISTINCT FROM ${CHAVE_COMISSAO}
+         AND b.data_pagamento BETWEEN ${dia0}::date AND ${dia1}::date`);
+    return Number(r?.n ?? 0);
+  }
+
+  private async haCategoriaComissao(tx: Tx): Promise<boolean> {
+    const [r] = await tx.$queryRaw<Array<{ n: bigint }>>(Prisma.sql`
+      SELECT COUNT(*) AS n FROM categorias_financeiras WHERE chave_sistema = ${CHAVE_COMISSAO} AND deleted_at IS NULL`);
+    return Number(r?.n ?? 0) > 0;
+  }
+
+  private async contarPagasComissao(tx: Tx, dia0: string, dia1: string): Promise<{ n: number; titulo: string }> {
+    const [r] = await tx.$queryRaw<Array<{ n: bigint; titulo: string | null }>>(Prisma.sql`
+      SELECT COUNT(DISTINCT t.id) AS n, MAX(c.titulo) AS titulo
+        FROM baixas_pagar b
+        JOIN titulos_pagar t ON t.id = b.titulo_id
+        JOIN categorias_financeiras c ON c.id = t.categoria_id
+       WHERE b.estornada_em IS NULL
+         AND c.chave_sistema = ${CHAVE_COMISSAO}
+         AND b.data_pagamento BETWEEN ${dia0}::date AND ${dia1}::date`);
+    return { n: Number(r?.n ?? 0), titulo: r?.titulo ?? '' };
+  }
+
   private async series(tx: Tx, de: string, ate: string, meses: string[]) {
     const dia0 = `${de}-01`;
     const dia1 = ultimoDia(ate);
@@ -151,6 +200,7 @@ export class IndicadoresService {
         JOIN titulos_pagar t ON t.id = b.titulo_id
         LEFT JOIN categorias_financeiras c ON c.id = t.categoria_id
        WHERE b.estornada_em IS NULL
+         AND c.chave_sistema IS DISTINCT FROM ${CHAVE_COMISSAO}
          AND b.data_pagamento BETWEEN ${dia0}::date AND ${dia1}::date
        GROUP BY 1, 2`);
     const cfPago: Serie = new Map();

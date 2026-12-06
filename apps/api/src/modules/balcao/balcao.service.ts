@@ -13,7 +13,7 @@ import {
 } from '@oficina/shared';
 
 import { BusinessRuleError, NotFoundError, ValidationError } from '../../lib/errors.js';
-import { assegurar, limitesEfetivos, type QuemGrava } from '../descontos/limites.service.js';
+import { assegurar, limitesEfetivos, podeDescontoAcimaDoLimite, type QuemGrava } from '../descontos/limites.service.js';
 import { EstoqueService } from '../estoque/estoque.service.js';
 import { criarPagamentoComTitulos } from '../financeiro/financeiro.service.js';
 import { brl, centavos, dec, decDeEntrada, fmt, hoje } from '../financeiro/financeiro.money.js';
@@ -322,7 +322,7 @@ export class BalcaoService {
     antes: { desconto: Prisma.Decimal; itens: Array<{ precoUnitario: Prisma.Decimal; quantidade: Prisma.Decimal; desconto: Prisma.Decimal }> },
     descontoItem?: Prisma.Decimal,
   ) {
-    if (quem.role === 'owner') return;
+    if (podeDescontoAcimaDoLimite(quem)) return;
     const v = await tx.venda.findUniqueOrThrow({ where: { id }, include: { itens: true } });
     const limite = (await limitesEfetivos(tx, quem, v.clienteId)).pecas;
     if (!limite) return;
@@ -348,7 +348,7 @@ export class BalcaoService {
     clienteId: string | null,
     v: { desconto: Prisma.Decimal; itens: Array<{ desconto: Prisma.Decimal }> },
   ) {
-    if (quem.role === 'owner') return;
+    if (podeDescontoAcimaDoLimite(quem)) return;
     const limite = (await limitesEfetivos(tx, quem, clienteId)).pecas;
     if (!limite) return;
     for (const item of v.itens) {

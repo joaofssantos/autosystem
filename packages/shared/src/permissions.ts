@@ -83,6 +83,17 @@ export const PERMISSIONS = {
   'config:billing': ['owner'],
   // W2-5: só meta de lucro e início da apuração (o resto da configuração segue 'config:write').
   'config:indicadores': ['owner', 'manager'],
+  // W2-9: chaves de integração (WhatsApp, placa) só para o dono; os demais recebem o valor mascarado.
+  'config:segredos': ['owner'],
+
+  // W2-9: custo de peça, margem/markup/lucro sugerido, CMV e lucro. Quem não tem recebe a resposta SEM esses campos.
+  'custo:ver': ['owner', 'manager'],
+
+  // W2-9: passar por cima do limite de desconto (era "dono livre" codificado na W1-8).
+  'desconto:acima-limite': ['owner'],
+
+  // W2-9: listar e restaurar cadastros com exclusão lógica.
+  'registro:restaurar': ['owner'],
 } as const;
 
 export type Permission = keyof typeof PERMISSIONS;

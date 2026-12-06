@@ -129,9 +129,15 @@ export function ConfiguracoesPage() {
         <Typography variant="h5" fontWeight={900}>
           Configurações
         </Typography>
-        <Button variant="contained" onClick={onSave} disabled={salvar.isPending}>
-          Salvar
-        </Button>
+        {canConfig ? (
+          <Button variant="contained" onClick={onSave} disabled={salvar.isPending} data-testid="btn-salvar-config">
+            Salvar
+          </Button>
+        ) : (
+          <Typography variant="body2" color="text.secondary" data-testid="config-somente-leitura">
+            Somente leitura: só o dono altera estes dados (meta e início da apuração ficam em Operacional).
+          </Typography>
+        )}
       </Stack>
 
       {q.isError ? <Alert severity="error">Erro ao carregar configurações.</Alert> : null}
@@ -150,6 +156,7 @@ export function ConfiguracoesPage() {
       <Divider />
 
       <TabPanel value={tab} tab="oficina">
+        <Box component="fieldset" disabled={!canConfig} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }} data-testid="config-oficina-campos">
         <Stack spacing={2}>
           <Controller
             control={form.control}
@@ -178,10 +185,13 @@ export function ConfiguracoesPage() {
             <Controller control={form.control} name="site" render={({ field }) => <TextField label="Site" {...field} />} />
           </Stack>
         </Stack>
+        </Box>
       </TabPanel>
 
       <TabPanel value={tab} tab="operacional">
         <Stack spacing={2} sx={{ maxWidth: 720 }}>
+          <Box component="fieldset" disabled={!canConfig} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }} data-testid="config-operacional-campos">
+          <Stack spacing={2}>
           <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
             <Controller
               control={form.control}
@@ -215,6 +225,8 @@ export function ConfiguracoesPage() {
             }
             label="Itens nascem aprovados (desligado: item novo na OS começa reprovado, fora do total, até ser aprovado)"
           />
+          </Stack>
+          </Box>
           <MetodoPrecoSection />
           {canConfig ? (
             <>
@@ -246,6 +258,8 @@ export function ConfiguracoesPage() {
             </Button>
           </Stack>
 
+          <Box component="fieldset" disabled={!canConfig} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }} data-testid="config-integracoes-campos">
+          <Stack spacing={3}>
           <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
             <Controller
               control={form.control}
@@ -309,10 +323,13 @@ export function ConfiguracoesPage() {
               )}
             />
           </Stack>
+          </Stack>
+          </Box>
         </Stack>
       </TabPanel>
 
       <TabPanel value={tab} tab="mensagens">
+        <Box component="fieldset" disabled={!canConfig} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }} data-testid="config-mensagens-campos">
         <Stack spacing={2} sx={{ maxWidth: 860 }}>
           <TemplateEditor label="Mensagem de orçamento" value={values.msgOrcamento ?? ''} onChange={(v) => form.setValue('msgOrcamento', v, { shouldDirty: true })} />
           <TemplateEditor label="Mensagem OS entregue" value={values.msgOsEntregue ?? ''} onChange={(v) => form.setValue('msgOsEntregue', v, { shouldDirty: true })} />
@@ -322,6 +339,7 @@ export function ConfiguracoesPage() {
             onChange={(v) => form.setValue('msgLembreteRevisao', v, { shouldDirty: true })}
           />
         </Stack>
+        </Box>
       </TabPanel>
     </Box>
   );
