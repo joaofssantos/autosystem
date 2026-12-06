@@ -40,15 +40,19 @@ export const DecisaoItemNfeSchema = z.object({
   produtoId: z.string().uuid().optional(),
   /** Só em CRIAR. */
   categoria: z.enum(['PECA', 'FLUIDO', 'FILTRO', 'FERRAMENTA', 'CONSUMIVEL', 'OUTROS']).optional(),
-  /** Só em CRIAR: lucro padrão (%) para calcular o PV do produto novo pela regra da oficina (W1-12). Sem ele, PV = 0. */
+  /** Só em CRIAR: lucro padrão (%) para calcular o PV do produto novo pela regra da oficina (W1-12). Obrigatório (> 0): sem ele o produto novo ficaria com PV 0. */
   lucroPadrao: z.number().min(0).max(1000).nullable().optional(),
 });
 export type DecisaoItemNfe = z.infer<typeof DecisaoItemNfeSchema>;
 
 export const ConfirmarImportacaoNfeSchema = z.object({
   chave: z.string().regex(/^\d{44}$/),
-  /** O XML original (o mesmo que subiu na prévia). */
-  xml: z.string().min(1),
+  /** O XML original (os MESMOS bytes que subiram na prévia), em base64: o servidor aplica a mesma leitura e encoding da prévia. */
+  xmlBase64: z
+    .string()
+    .min(4)
+    .max(Math.ceil((TAMANHO_MAXIMO_XML_NFE * 4) / 3) + 8)
+    .regex(/^[A-Za-z0-9+/\s]+={0,2}\s*$/, 'xmlBase64 inválido'),
   parametros: ParametrosImportacaoNfeSchema.default({}),
   itens: z.array(DecisaoItemNfeSchema).min(1).max(990),
   /** Duplicatas ajustadas na tela; ausente = as do XML (ou 1 à vista no vencimento da emissão). */

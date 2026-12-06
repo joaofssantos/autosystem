@@ -66,7 +66,7 @@ export interface NotaNfe {
 
 // ---------- decodificação ----------
 
-function decodificar(bytes: Buffer): string {
+export function decodificar(bytes: Buffer): string {
   if (bytes.length === 0) throw new ValidationError('Arquivo vazio');
   if (bytes.length > LIMITE_XML_BYTES) throw new ValidationError('O arquivo passa de 2 MB');
   if ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff)) {
@@ -110,12 +110,22 @@ const PARSER = new XMLParser({
   isArray: (nome) => nome === 'det' || nome === 'dup',
 });
 
+/** Sem removeNSPrefix: preserva os atributos xmlns para conferir o namespace. */
+const PARSER_NS = new XMLParser({
+  ignoreAttributes: false,
+  attributeNamePrefix: '@_',
+  parseTagValue: false,
+  parseAttributeValue: false,
+  processEntities: false,
+});
+
 // ---------- leitura tipada ----------
 
 type No = Record<string, unknown>;
 const ehNo = (v: unknown): v is No => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 function texto(v: unknown): string | null {
+  if (Array.isArray(v)) throw new ValidationError('NF-e inválida: campo repetido onde só cabe um valor (ex.: vFrete duplicado no item)');
   const bruto = ehNo(v) ? v['#text'] : v;
   if (typeof bruto !== 'string' && typeof bruto !== 'number') return null;
   const t = decodificarEntidades(String(bruto)).trim();
@@ -205,11 +215,16 @@ export function parseNfe(bytes: Buffer): NotaNfe {
   const nfe = raiz.NFe;
   if (!ehNo(nfe)) throw new ValidationError('O arquivo não é uma NF-e (esperado nfeProc ou NFe)');
 
-  // `removeNSPrefix` descarta os atributos xmlns; o namespace é conferido na tag de abertura de nfeProc/NFe.
-  const nsNaTag = new RegExp(
-    `<(?:[\\w.-]+:)?(?:NFe|nfeProc)\\b[^>]*\\sxmlns(?::[\\w.-]+)?\\s*=\\s*["']${NAMESPACE_NFE.replace(/[.]/g, '\\.')}["']`,
-  );
-  if (!nsNaTag.test(xml)) throw new ValidationError(`NF-e inválida: namespace ${NAMESPACE_NFE} ausente`);
+  // Namespace conferido no XML PARSEADO (comentário/texto não conta): xmlns na raiz (nfeProc/NFe) ou no NFe interno.
+  const comNamespace = (no: unknown) =>
+    ehNo(no) && Object.entries(no).some(([k, v]) => /^@_xmlns(:[\w.-]+)?$/.test(k) && v === NAMESPACE_NFE);
+  const docNs = PARSER_NS.parse(xml) as No;
+  const chaveRaiz = Object.keys(docNs).find((k) => /^(?:[\w.-]+:)?(?:nfeProc|NFe)$/.test(k));
+  const raizNs = chaveRaiz ? docNs[chaveRaiz] : undefined;
+  const nfeInternoNs = ehNo(raizNs) ? Object.entries(raizNs).find(([k]) => /^(?:[\w.-]+:)?NFe$/.test(k))?.[1] : undefined;
+  if (!comNamespace(raizNs) && !comNamespace(nfeInternoNs)) {
+    throw new ValidationError(`NF-e inválida: namespace ${NAMESPACE_NFE} ausente`);
+  }
 
   const inf = nfe.infNFe;
   if (!ehNo(inf)) throw new ValidationError('NF-e inválida: falta infNFe');

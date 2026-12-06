@@ -72,8 +72,10 @@ async function previa(xml: string | Buffer, query = '', role = 'owner', schema =
 }
 
 type Decisao = { nItem: number; acao: 'VINCULAR' | 'CRIAR' | 'IGNORAR'; produtoId?: string; lucroPadrao?: number | null };
-function confirmar(xml: string, chave: string, itens: Decisao[], extra: Record<string, unknown> = {}, api = owner) {
-  return api.raw('POST', `${BASE}/confirmar`, { chave, xml, itens, ...extra });
+function confirmar(xml: string | Buffer, chave: string, itens: Decisao[], extra: Record<string, unknown> = {}, api = owner) {
+  // Rodada 2 (M1): produto novo precisa de lucro padrão; o helper põe 30% quando o teste não se importa com isso.
+  const decisoes = itens.map((d) => (d.acao === 'CRIAR' && !('lucroPadrao' in d) ? { ...d, lucroPadrao: 30 } : d));
+  return api.raw('POST', `${BASE}/confirmar`, { chave, xmlBase64: Buffer.from(xml).toString('base64'), itens: decisoes, ...extra });
 }
 
 const chaveDe = (xml: string) => /Id="NFe(\d{44})"/.exec(xml)![1];
@@ -282,7 +284,7 @@ describe('aceite — importar a nota de 5 itens (D-W24-5..10)', () => {
     expect([o.estoque, o.precoCompra, o.precoVenda]).toEqual(['7', '34.6667', '55']); // sem lucro padrão: PV manual fica
     const novos = await db.produto.findMany({ where: { nome: { in: ['Palheta limpador 24 pol', 'Aditivo radiador 1L'] } }, orderBy: { nome: 'asc' } });
     expect(novos.map((p) => [p.nome, p.codigo, p.estoque.toString(), p.precoCompra.toString(), p.precoVenda.toString(), p.unidade, p.ncm])).toEqual([
-      ['Aditivo radiador 1L', null, '3', '13.2933', '0', 'LT', '87089990'],
+      ['Aditivo radiador 1L', null, '3', '13.2933', '18.99', 'LT', '87089990'], // R2/M1: lucro 30% → 13,2933/0,7
       ['Palheta limpador 24 pol', EAN_PALHETA, '2', '48', '96', 'UN', '87089990'], // 48/(1−0,5) = 96
     ]);
 
@@ -507,5 +509,98 @@ describe('permissões e isolamento (D-W24-11)', () => {
     expect(l2.length).toBeLessThan(l1.length);
     const idDe1 = (await owner.get(BASE)).data[0].id;
     expect((await owner2.raw('GET', `${BASE}/${idDe1}`)).statusCode).toBe(404);
+  });
+});
+
+
+// ====================================================================== RODADA 2 (QA do W2-4)
+
+describe('R2/B1 — multipart inválido não derruba o processo (400) e a API segue de pé', () => {
+  const enviar = (corpo: string | Buffer, tipo = 'multipart/form-data; boundary=x') =>
+    app.inject({ method: 'POST', url: `${BASE}/previa`, headers: { authorization: 'Bearer teste:owner:' + T1, 'content-type': tipo }, payload: corpo });
+  const parte = (nome: string, conteudo: string) =>
+    `--x\r\nContent-Disposition: form-data; name="arquivo"; filename="${nome}"\r\n\r\n${conteudo}`;
+
+  it('corpo truncado (sem boundary final) → 400 e /health 200 no mesmo processo', async () => {
+    const r = await enviar(parte('a.xml', '<a>'));
+    expect(r.statusCode, r.payload).toBe(400);
+    expect(json(r).error.message).toMatch(/envio|arquivo|multipart/i);
+    expect((await app.inject({ method: 'GET', url: '/health' })).statusCode).toBe(200);
+  });
+
+  it('2 arquivos → 400', async () => {
+    const r = await enviar(`${parte('a.xml', '<a/>')}\r\n${parte('b.xml', '<b/>')}\r\n--x--\r\n`);
+    expect(r.statusCode, r.payload).toBe(400);
+    expect(json(r).error.message).toMatch(/um único arquivo/);
+  });
+
+  it('3 MB → 400', async () => {
+    const r = await enviar(`${parte('a.xml', 'a'.repeat(3_000_000))}\r\n--x--\r\n`);
+    expect(r.statusCode, r.payload).toBe(400);
+    expect(json(r).error.message).toMatch(/2 MB/);
+  });
+});
+
+describe('R2/M1 — produto criado sem preço de venda é recusado (422)', () => {
+  it('CRIAR sem lucroPadrao (ou 0) → 422 citando o item; nada gravado', async () => {
+    const xml = montarNfe({ itens: [ITENS_NOTA_5[0]], numero: '8101' });
+    const antes = await contagens();
+    for (const lucro of [undefined, null, 0]) {
+      const r = await owner.raw('POST', `${BASE}/confirmar`, {
+        chave: chaveDe(xml),
+        xmlBase64: Buffer.from(xml).toString('base64'),
+        itens: [{ nItem: 1, acao: 'CRIAR', ...(lucro === undefined ? {} : { lucroPadrao: lucro }) }],
+      });
+      expect(r.statusCode, r.payload).toBe(422);
+      expect(json(r).error.message).toMatch(/item 1.*lucro padr/i);
+    }
+    expect(await contagens()).toEqual(antes);
+  });
+});
+
+describe('R2/m2 — duplicatas editadas: valor > 0 e vencimento dentro da janela', () => {
+  it('valor 0,00 → 400; vencimento < emissão − 1 ano ou > emissão + 10 anos → 400', async () => {
+    const xml = montarNfe({ itens: [ITENS_NOTA_5[0]], numero: '8201' }); // emissão 2026-12-05
+    const antes = await contagens();
+    for (const dup of [
+      { numero: 'A', vencimento: '2027-01-01', valor: '0.00' },
+      { numero: 'A', vencimento: '2025-12-04', valor: '10.00' },
+      { numero: 'A', vencimento: '2036-12-06', valor: '10.00' },
+    ]) {
+      const r = await confirmar(xml, chaveDe(xml), [{ nItem: 1, acao: 'CRIAR' }], { duplicatas: [dup] });
+      expect(r.statusCode, JSON.stringify(dup) + r.payload).toBe(400);
+    }
+    expect(await contagens()).toEqual(antes);
+    const ok = await confirmar(xml, chaveDe(xml), [{ nItem: 1, acao: 'CRIAR' }], { duplicatas: [{ numero: 'A', vencimento: '2036-12-05', valor: '10.00' }] });
+    expect(ok.statusCode, ok.payload).toBe(200);
+  });
+});
+
+describe('R2/m3 — XML em ISO-8859-1 chega à confirmação com o acento certo', () => {
+  it('"Óleo câmbio ação" é gravado como produto novo, igual à prévia', async () => {
+    const utf = montarNfe({ itens: [{ ...ITENS_NOTA_5[0], xProd: 'Óleo câmbio ação', cProd: 'LAT-1' }], numero: '8301' });
+    const latin = Buffer.from(utf.replace('encoding="UTF-8"', 'encoding="ISO-8859-1"'), 'latin1');
+    const p = json(await previa(latin)).data;
+    expect(p.itens[0].xProd).toBe('Óleo câmbio ação');
+    const r = await confirmar(latin, p.chave, [{ nItem: 1, acao: 'CRIAR' }]);
+    expect(r.statusCode, r.payload).toBe(200);
+    const prod = await db.produto.findFirstOrThrow({ where: { nome: 'Óleo câmbio ação' } });
+    expect(prod.nome).toBe('Óleo câmbio ação');
+  });
+});
+
+describe('R2/nits do parser', () => {
+  it('namespace dentro de comentário não vale → 400', async () => {
+    const xml = montarNfe({ itens: [ITENS_NOTA_5[0]], numero: '8401', namespace: null, protocolo: false, cabecalho: '<!-- <NFe xmlns="http://www.portalfiscal.inf.br/nfe"> -->' });
+    const r = await previa(xml);
+    expect(r.statusCode, r.payload).toBe(400);
+    expect(json(r).error.message).toMatch(/namespace/i);
+  });
+
+  it('vFrete duplicado no item → 400', async () => {
+    const xml = montarNfe({ itens: [ITENS_NOTA_5[0]], numero: '8402' }).replace('<vFrete>10.00</vFrete>', '<vFrete>10.00</vFrete><vFrete>999.00</vFrete>');
+    const r = await previa(xml);
+    expect(r.statusCode, r.payload).toBe(400);
+    expect(json(r).error.message).toMatch(/vFrete|duplicad|repetid/i);
   });
 });

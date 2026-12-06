@@ -18,7 +18,7 @@ import { BusinessRuleError, ConflictError, NotFoundError, ValidationError } from
 import { CHAVE_FORNECEDOR_PECAS } from '../../financeiro/financeiro.seed.js';
 import { categoriaDeDespesa } from '../../financeiro/pagar.service.js';
 import { EstoqueService } from '../estoque.service.js';
-import { custoDoItem, parseNfe, type DuplicataNfe, type ItemNfe, type NotaNfe } from './nfe.parser.js';
+import { custoDoItem, decodificar, parseNfe, type DuplicataNfe, type ItemNfe, type NotaNfe } from './nfe.parser.js';
 
 type Body = z.infer<typeof ConfirmarImportacaoNfeSchema>;
 type ListarQuery = z.infer<typeof ListarImportacoesNfeQuerySchema>;
@@ -268,7 +268,10 @@ export class ImportacaoNfeService {
   // ------------------------------------------------------------------ confirmação (1 transação)
 
   async confirmar(body: Body, userId: string): Promise<{ data: ResultadoImportacaoNfeDTO; message: string }> {
-    const nota = parseNfe(Buffer.from(body.xml, 'utf8'));
+    // Mesmos bytes da prévia → mesma leitura e encoding (ISO-8859-1 incluso).
+    const bytes = Buffer.from(body.xmlBase64, 'base64');
+    const nota = parseNfe(bytes);
+    const xmlTexto = decodificar(bytes);
     if (nota.chave !== body.chave) throw new ValidationError('A chave informada não confere com a do XML enviado');
     const parametros = body.parametros;
 
@@ -278,24 +281,40 @@ export class ImportacaoNfeService {
       const d = decisoes.get(item.nItem);
       if (!d) throw new ValidationError(`Falta a decisão do item ${item.nItem}`);
       if (d.acao === 'VINCULAR' && !d.produtoId) throw new ValidationError(`O item ${item.nItem} precisa de um produto para vincular`);
+      if (d.acao === 'CRIAR' && !(d.lucroPadrao != null && d.lucroPadrao > 0)) {
+        throw new BusinessRuleError(
+          `Item ${item.nItem} (${item.xProd}): informe o lucro padrão (maior que 0) para calcular o preço de venda do produto novo; sem ele o preço de venda ficaria zerado`,
+        );
+      }
     }
     for (const nItem of decisoes.keys()) {
       if (!nota.itens.some((i) => i.nItem === nItem)) throw new ValidationError(`O item ${nItem} não existe na nota`);
     }
 
     const { lista: duplicatasXml } = duplicatasDaNota(nota);
+    const emissao = paraData(nota.emissao);
+    const minimo = new Date(emissao);
+    minimo.setUTCFullYear(minimo.getUTCFullYear() - 1);
+    const maximo = new Date(emissao);
+    maximo.setUTCFullYear(maximo.getUTCFullYear() + 10);
     const duplicatas: DuplicataNfe[] = body.duplicatas
       ? body.duplicatas.map((d) => {
-          if (Number.isNaN(paraData(d.vencimento).getTime()) || dataIso(paraData(d.vencimento)) !== d.vencimento) {
+          const venc = paraData(d.vencimento);
+          if (Number.isNaN(venc.getTime()) || dataIso(venc) !== d.vencimento) {
             throw new ValidationError(`Vencimento inválido na duplicata ${d.numero}`);
           }
-          return { numero: d.numero, vencimento: d.vencimento, valor: new Decimal(String(d.valor)) };
+          if (venc < minimo || venc > maximo) {
+            throw new ValidationError(`Vencimento da duplicata ${d.numero} fora do prazo aceito (de 1 ano antes até 10 anos depois da emissão)`);
+          }
+          const valor = new Decimal(String(d.valor));
+          if (!valor.gt(0)) throw new ValidationError(`O valor da duplicata ${d.numero} precisa ser maior que zero`);
+          return { numero: d.numero, vencimento: d.vencimento, valor };
         })
       : duplicatasXml;
 
     try {
       const resultado = await this.prisma.$transaction(
-        (tx) => this.gravar(tx, nota, body, parametros, decisoes, duplicatas, userId),
+        (tx) => this.gravar(tx, nota, xmlTexto, body, parametros, decisoes, duplicatas, userId),
         { timeout: 120_000, maxWait: 30_000 },
       );
       return { data: resultado, message: 'Nota importada' };
@@ -311,6 +330,7 @@ export class ImportacaoNfeService {
   private async gravar(
     tx: Prisma.TransactionClient,
     nota: NotaNfe,
+    xmlTexto: string,
     body: Body,
     parametros: ParametrosImportacaoNfe,
     decisoes: Map<number, Body['itens'][number]>,
@@ -359,7 +379,7 @@ export class ImportacaoNfeService {
         fornecedorNome: fornecedor.nome,
         valorNf: nota.valorNF,
         parametros: parametros as unknown as Prisma.InputJsonValue,
-        xml: body.xml,
+        xml: xmlTexto,
         userId,
       },
       select: { id: true },
@@ -388,6 +408,9 @@ export class ImportacaoNfeService {
           const calculado = await estoque.precoPorRegra(tx, lucro, custo.toNumber());
           if (calculado === undefined) throw new BusinessRuleError(`Item ${item.nItem}: o lucro padrão informado não vale no método de preço da oficina`);
           pv = new Decimal(calculado);
+        }
+        if (!pv.gt(0)) {
+          throw new BusinessRuleError(`Item ${item.nItem} (${item.xProd}): o preço de venda calculado é zero; informe um lucro padrão maior que 0`);
         }
         const novo = await tx.produto.create({
           data: {
