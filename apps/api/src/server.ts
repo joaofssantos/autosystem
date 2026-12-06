@@ -76,6 +76,20 @@ app.setErrorHandler((err, req, reply) => {
     });
   }
 
+  // I1 (W2-9): outros erros 4xx do Fastify (413 corpo grande, 415 media type...) respondem com o próprio status.
+  const statusFastify = (err as { statusCode?: number }).statusCode;
+  if (codigoFastify.startsWith('FST_ERR_') && statusFastify && statusFastify >= 400 && statusFastify < 500) {
+    const codigo =
+      statusFastify === 413 ? 'PAYLOAD_TOO_LARGE' : statusFastify === 415 ? 'UNSUPPORTED_MEDIA_TYPE' : 'BAD_REQUEST';
+    const mensagem =
+      statusFastify === 413
+        ? 'Corpo da requisição maior que o limite permitido'
+        : statusFastify === 415
+          ? 'Tipo de conteúdo não suportado'
+          : 'Requisição inválida';
+    return reply.status(statusFastify).send({ error: { code: codigo, message: mensagem } });
+  }
+
   if (err instanceof ZodError) {
     return reply.status(400).send({
       error: { code: 'VALIDATION_ERROR', message: 'Erro de validação', details: err.flatten() },
