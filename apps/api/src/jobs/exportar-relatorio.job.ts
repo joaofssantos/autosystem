@@ -66,6 +66,10 @@ export async function registerExportarRelatorioJob() {
             ['faturamentoTotal', 'pecas', 'maoObra', 'descontos', 'custoMercadorias', 'osConcluidas', 'ticketMedio'],
             [res.data],
           );
+        } else if (job.data.tipo === 'faturamento-tipo') {
+          const filtros = FinanceiroQuerySchema.parse(job.data.filtros);
+          const res = await service.faturamentoPorTipo(filtros);
+          csv = buildCsv(['nome', 'quantidade', 'total'], res.data.linhas.map((l) => ({ ...l })));
         } else if (job.data.tipo === 'dre') {
           const filtros = DreQuerySchema.parse(job.data.filtros);
           const res = await service.dre(filtros);

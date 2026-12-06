@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AdicionarItemSchema, CriarOsSchema, OrigemPecaSchema, PaginationSchema, TransitarStatusSchema, origemDaPeca } from '@oficina/shared';
+import { AdicionarItemSchema, CamposCabecalhoOsSchema, CriarOsSchema, OrigemPecaSchema, PaginationSchema, TransitarStatusSchema, origemDaPeca } from '@oficina/shared';
 
 export const ListarOsQuerySchema = PaginationSchema.extend({
   status: z
@@ -18,6 +18,20 @@ export const ListarOsQuerySchema = PaginationSchema.extend({
   veiculoId: z.string().uuid().optional(),
   from: z.string().datetime().optional(),
   to: z.string().datetime().optional(),
+  /** W3-B: `true` = só as prioritárias. */
+  prioridade: z
+    .enum(['true', 'false'])
+    .transform((v) => v === 'true')
+    .optional(),
+  /** W3-B: filtra por tipo; `sem-tipo` = OS sem tipo. */
+  tipoOsId: z.union([z.string().uuid(), z.literal('sem-tipo')]).optional(),
+  /** W3-B: fila do pátio — só OS em andamento sem vaga alocada (a ordem já põe as prioritárias primeiro). */
+  semVaga: z
+    .enum(['true', 'false'])
+    .transform((v) => v === 'true')
+    .optional(),
+  /** W3-B: busca por controle interno / número da OS. */
+  search: z.string().trim().max(60).optional(),
 });
 
 export type ListarOsQuery = z.infer<typeof ListarOsQuerySchema>;
@@ -31,7 +45,7 @@ export const AtualizarOsBodySchema = z.object({
   observacoes: z.string().optional(),
   previsaoEntrega: z.string().datetime().optional(),
   desconto: z.number().min(0).max(1).optional(),
-});
+}).merge(CamposCabecalhoOsSchema);
 
 export type AtualizarOsBody = z.infer<typeof AtualizarOsBodySchema>;
 

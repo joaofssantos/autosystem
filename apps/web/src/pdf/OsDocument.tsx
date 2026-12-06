@@ -1,5 +1,7 @@
 import { Document, Page, StyleSheet, Text, View } from '@react-pdf/renderer';
 
+import { NIVEL_TANQUE_ROTULO } from '@oficina/shared';
+
 import type { OsDetalhe, OsGrupoRow, OsItemRow } from '../services/os.service.js';
 
 function toNumber(v: string | number | null | undefined) {
@@ -94,6 +96,16 @@ export function OsDocument(props: { os: OsDetalhe }) {
             <Text>
               KM entrada: {os.kmEntrada} · Previsão: {os.previsaoEntrega ? new Date(os.previsaoEntrega).toISOString().slice(0, 10) : '—'}
             </Text>
+            {/* W3-B: bloco de entrada — tanque, tipo e controle interno (a via da oficina; o portal não mostra o controle). */}
+            {os.nivelTanque || os.tipoOs || os.controleInterno ? (
+              <Text>
+                {os.tipoOs ? `Tipo: ${os.tipoOs.nome}` : ''}
+                {os.tipoOs && (os.nivelTanque || os.controleInterno) ? ' · ' : ''}
+                {os.nivelTanque ? NIVEL_TANQUE_ROTULO[os.nivelTanque] : ''}
+                {os.nivelTanque && os.controleInterno ? ' · ' : ''}
+                {os.controleInterno ? `Controle interno: ${os.controleInterno}` : ''}
+              </Text>
+            ) : null}
           </View>
         </View>
 

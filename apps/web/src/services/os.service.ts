@@ -4,6 +4,7 @@ import type {
   ApiMutationResponse,
   AdicionarItemInput,
   CriarOsInput,
+  NivelTanque,
   TransitarStatusInput,
 } from '@oficina/shared';
 import { api } from '../lib/api.js';
@@ -26,6 +27,11 @@ export type ListarOsParams = {
   veiculoId?: string;
   from?: string; // ISO
   to?: string; // ISO
+  /** W3-B */
+  prioridade?: boolean;
+  tipoOsId?: string; // uuid ou 'sem-tipo'
+  search?: string;
+  semVaga?: boolean;
 };
 
 export type OsRow = {
@@ -42,6 +48,12 @@ export type OsRow = {
   totalMaoObra?: string | number;
   total?: string | number;
   faturadaEm?: string | null;
+  /** W3-B: dados de cabeçalho (não mexem em total, estoque, comissão nem títulos). */
+  tipoOsId?: string | null;
+  tipoOs?: { id: string; nome: string; ativo?: boolean } | null;
+  prioridade?: boolean;
+  nivelTanque?: NivelTanque | null;
+  controleInterno?: string | null;
   createdAt: string;
   updatedAt: string;
   cliente?: { id: string; nome: string } | null;
@@ -109,6 +121,10 @@ export type AtualizarOsBody = Partial<{
   observacoes: string;
   previsaoEntrega: string;
   desconto: number;
+  tipoOsId: string | null;
+  prioridade: boolean;
+  nivelTanque: NivelTanque | null;
+  controleInterno: string | null;
 }>;
 
 export async function listarOs(params: ListarOsParams) {

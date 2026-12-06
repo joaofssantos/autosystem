@@ -62,4 +62,19 @@ describe('OsDocument', () => {
     expect(tudo).toContain('ItensSubtotal: R$ 300.00');
     expect(tudo).toContain('Total geralR$ 400.00');
   });
+
+  it('W3-B: o bloco de entrada mostra tipo, tanque e controle interno (e some quando não há nenhum)', () => {
+    const base = {
+      numero: 'OS-0002', status: 'ABERTA', createdAt: '2026-12-05T12:00:00.000Z', kmEntrada: 10,
+      totalPecas: '0', totalMaoObra: '0', total: '0', grupos: [], itens: [],
+    };
+    const tudo = (os: object) => textos(createElement(OsDocument, { os: os as never }), []);
+    const com = tudo({ ...base, tipoOs: { id: 't', nome: 'Funilaria' }, nivelTanque: 'QUARTO', controleInterno: 'ETQ-77' });
+    expect(com).toContain('Tipo: Funilaria');
+    expect(com).toContain('Tanque: 1/4');
+    expect(com).toContain('Controle interno: ETQ-77');
+    const sem = tudo(base);
+    expect(sem).not.toContain('Tanque');
+    expect(sem).not.toContain('Controle interno');
+  });
 });

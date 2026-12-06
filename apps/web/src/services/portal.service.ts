@@ -71,6 +71,9 @@ export async function listarOsPortal() {
 
 export type PortalOsDetalhe = PortalOsRow & {
   cliente?: { nome: string } | null;
+  /** W3-B: o cliente vê o tanque e o tipo; controle interno e prioridade nunca chegam ao portal. */
+  nivelTanque?: 'VAZIO' | 'QUARTO' | 'MEIO' | 'TRES_QUARTOS' | 'CHEIO' | null;
+  tipoOs?: { nome: string } | null;
   desconto: string;
   total: string;
   updatedAt: string;

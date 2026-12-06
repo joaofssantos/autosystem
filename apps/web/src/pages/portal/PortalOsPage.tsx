@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 
 import { aprovarOrcamentoPortal, buscarOsPortal, clearPortalToken, type PortalOsDetalhe } from '../../services/portal.service.js';
+import { NIVEL_TANQUE_ROTULO } from '@oficina/shared';
+
 import { AprovarOrcamentoButton } from './components/AprovarOrcamentoButton.js';
 
 const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -85,6 +87,16 @@ export function PortalOsPage() {
           <Typography variant="body2">
             {data.veiculo ? `${data.veiculo.marca} ${data.veiculo.modelo} · ${data.veiculo.placa}` : '—'}
           </Typography>
+          {data.tipoOs ? (
+            <Typography variant="body2" color="text.secondary" data-testid="portal-tipo">
+              Tipo: {data.tipoOs.nome}
+            </Typography>
+          ) : null}
+          {data.nivelTanque ? (
+            <Typography variant="body2" color="text.secondary" data-testid="portal-tanque">
+              {NIVEL_TANQUE_ROTULO[data.nivelTanque]}
+            </Typography>
+          ) : null}
           <Divider sx={{ my: 1.5 }} />
           <Typography variant="subtitle2" fontWeight={900} sx={{ mb: 1 }}>
             Serviços / Itens

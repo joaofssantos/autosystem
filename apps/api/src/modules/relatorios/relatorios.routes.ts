@@ -31,7 +31,7 @@ import { exportarRelatorioQueue } from '../../jobs/exportar-relatorio.job.js';
 
 const VeiculoParamsSchema = z.object({ veiculoId: z.string().uuid() });
 const JobParamsSchema = z.object({ jobId: z.string().min(1) });
-const TIPOS_FINANCEIROS: ReadonlySet<string> = new Set(['financeiro', 'dre']);
+const TIPOS_FINANCEIROS: ReadonlySet<string> = new Set(['financeiro', 'dre', 'faturamento-tipo']);
 
 async function withCache<T>(key: string, compute: () => Promise<T>): Promise<T> {
   const cached = await cacheGet<T>(key);
@@ -74,6 +74,13 @@ export async function relatoriosRoutes(app: FastifyInstance) {
         return service.financeiro(query);
       });
     },
+  );
+
+  // W3-B: faturamento por tipo de OS (receita por tipo; sem custo). Sem cache: o tipo da OS pode mudar a qualquer hora.
+  app.get(
+    '/relatorios/faturamento-por-tipo',
+    { preHandler: [authMiddleware, tenantMiddleware, requirePermission('relatorio:financeiro')] },
+    async (req) => new RelatoriosService(req.prisma!).faturamentoPorTipo(FinanceiroQuerySchema.parse(req.query)),
   );
 
   // W2-5: indicadores econômicos. Sem cache: reflete na hora a meta/início da apuração e os lançamentos.

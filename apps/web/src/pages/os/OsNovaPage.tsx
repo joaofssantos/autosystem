@@ -12,6 +12,7 @@ import { useCriarOs } from '../../hooks/useOs.js';
 import { api } from '../../lib/api.js';
 import { apiErrorMessage } from '../../lib/errors.js';
 import { buscarClientes, buscarVeiculos } from '../../services/os.service.js';
+import { CamposCabecalhoOs } from './components/CamposCabecalhoOs.js';
 
 type VagaOption = { id: string; codigo: string; nome: string; tipo: string };
 
@@ -53,7 +54,7 @@ export function OsNovaPage() {
 
   const form = useForm<FormValues>({
     resolver: zodResolver(FormSchema),
-    defaultValues: { clienteId: '', veiculoId: '', kmEntrada: 0, observacoes: '', descricaoCliente: '', previsaoEntrega: undefined, vagaId: undefined, funcionarioId: undefined },
+    defaultValues: { clienteId: '', veiculoId: '', kmEntrada: 0, observacoes: '', descricaoCliente: '', previsaoEntrega: undefined, vagaId: undefined, funcionarioId: undefined, tipoOsId: null, prioridade: false, nivelTanque: null, controleInterno: '' },
   });
 
   const canNext = useMemo(() => {
@@ -171,6 +172,24 @@ export function OsNovaPage() {
           </Stack>
           <Controller control={form.control} name="descricaoCliente" render={({ field }) => <TextField {...field} label="Descrição do cliente" multiline minRows={2} />} />
           <Controller control={form.control} name="observacoes" render={({ field }) => <TextField {...field} label="Observações" multiline minRows={2} />} />
+          <Divider />
+          <Typography variant="subtitle2" fontWeight={800}>
+            Classificação e entrada
+          </Typography>
+          <CamposCabecalhoOs
+            value={{
+              tipoOsId: form.watch('tipoOsId') ?? null,
+              prioridade: form.watch('prioridade') ?? false,
+              nivelTanque: form.watch('nivelTanque') ?? null,
+              controleInterno: form.watch('controleInterno') ?? '',
+            }}
+            onChange={(v) => {
+              form.setValue('tipoOsId', v.tipoOsId);
+              form.setValue('prioridade', v.prioridade);
+              form.setValue('nivelTanque', v.nivelTanque);
+              form.setValue('controleInterno', v.controleInterno);
+            }}
+          />
           <Divider />
           <Typography variant="subtitle2" fontWeight={800}>
             Alocar vaga (opcional)

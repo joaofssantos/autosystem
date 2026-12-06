@@ -421,7 +421,13 @@ model OrdemServico {
   contratoUrl        String?   @map("contrato_url")
   contratoAssinado   Boolean   @default(false) @map("contrato_assinado")
   contratoAssinadoEm DateTime? @map("contrato_assinado_em")
+  // W3-B: dados de cabeçalho (não mexem em total, estoque, comissão nem títulos). Tudo opcional.
+  tipoOsId        String?       @map("tipo_os_id")
+  prioridade      Boolean       @default(false)
+  nivelTanque     NivelTanque?  @map("nivel_tanque")
+  controleInterno String?       @map("controle_interno")
 
+  tipoOs       TipoOs?    @relation(fields: [tipoOsId], references: [id], onDelete: Restrict)
   cliente      Cliente    @relation(fields: [clienteId], references: [id])
   veiculo      Veiculo    @relation(fields: [veiculoId], references: [id])
   itens        OsItem[]
@@ -436,7 +442,33 @@ model OrdemServico {
   agendamentos     Agendamento[]
   preventivas      Preventiva[]
 
+  @@index([tipoOsId])
   @@map("ordens_servico")
+}
+
+/// W3-B: tipo de OS (cadastro por tenant). Inativar não apaga; excluir só sem OS usando (soft delete).
+model TipoOs {
+  id        String    @id @default(uuid())
+  nome      String
+  ativo     Boolean   @default(true)
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  createdBy String?   @map("created_by")
+  updatedBy String?   @map("updated_by")
+  deletedAt DateTime? @map("deleted_at")
+
+  ordens OrdemServico[]
+
+  @@map("tipos_os")
+}
+
+/// W3-B: nível de combustível na entrada (0/25/50/75/100%).
+enum NivelTanque {
+  VAZIO
+  QUARTO
+  MEIO
+  TRES_QUARTOS
+  CHEIO
 }
 
 enum StatusOs {

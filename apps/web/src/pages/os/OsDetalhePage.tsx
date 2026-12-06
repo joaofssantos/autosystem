@@ -10,6 +10,8 @@ import { OsPdfButton } from './components/OsPdfButton.js';
 import { OsStatusActions } from './components/OsStatusActions.js';
 import { OsStatusBadge } from './components/OsStatusBadge.js';
 import { OsFaturadaChip } from './components/OsFaturadaChip.js';
+import { OsCabecalhoChips } from './components/OsCabecalhoChips.js';
+import { EditarCabecalhoOsDialog } from './components/EditarCabecalhoOsDialog.js';
 import { OsFaturamentoActions } from './components/OsFaturamentoActions.js';
 import { OsResumoFinanceiro } from './components/OsResumoFinanceiro.js';
 import { AdicionarItemDialog } from './components/AdicionarItemDialog.js';
@@ -26,6 +28,7 @@ export function OsDetalhePage() {
   const [addItemOpen, setAddItemOpen] = useState(false);
   const [addGrupoOpen, setAddGrupoOpen] = useState(false);
   const [fichaOpen, setFichaOpen] = useState(false);
+  const [cabecalhoOpen, setCabecalhoOpen] = useState(false);
   const [grupoNome, setGrupoNome] = useState('');
   const [tab, setTab] = useState<'itens' | 'pagamentos'>('itens');
   const canVerFinanceiro = useCan('financeiro:read');
@@ -63,9 +66,13 @@ export function OsDetalhePage() {
           <Typography variant="caption" color="text.secondary">
             KM entrada: {os.kmEntrada} · Previsão: {os.previsaoEntrega ?? '—'}
           </Typography>
+          <OsCabecalhoChips os={os} />
         </Box>
 
         <Stack direction="row" spacing={1} alignItems="center">
+          <Button variant="outlined" onClick={() => setCabecalhoOpen(true)} disabled={os.status === 'CANCELADA'} data-testid="os-editar-cabecalho">
+            Editar dados
+          </Button>
           <OsPdfButton os={os} />
           <Button variant="outlined" onClick={() => setFichaOpen(true)} disabled={!os.veiculo?.id}>
             Ficha Técnica
@@ -112,6 +119,7 @@ export function OsDetalhePage() {
 
       {os.status === 'ENTREGUE' ? <OsPreventivas osId={os.id} /> : null}
 
+      <EditarCabecalhoOsDialog open={cabecalhoOpen} onClose={() => setCabecalhoOpen(false)} os={os} />
       <AdicionarItemDialog open={addItemOpen} onClose={() => setAddItemOpen(false)} os={os} />
 
       <Dialog open={fichaOpen} onClose={() => setFichaOpen(false)} fullWidth maxWidth="md">

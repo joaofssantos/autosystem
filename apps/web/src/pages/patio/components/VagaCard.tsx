@@ -34,7 +34,7 @@ export function VagaCard(props: { vaga: VagaStatus }) {
 
   return (
     <>
-      <Card sx={{ bgcolor: backgroundByStatus(vaga.status) }}>
+      <Card sx={{ bgcolor: backgroundByStatus(vaga.status), ...(alocacao?.prioridade ? { border: 2, borderColor: 'error.main' } : {}) }}>
         <CardContent>
           <Stack direction="row" alignItems="flex-start" justifyContent="space-between" spacing={1}>
             <Box>
@@ -60,6 +60,9 @@ export function VagaCard(props: { vaga: VagaStatus }) {
                 </Typography>
               </Stack>
               <Typography color="text.secondary">Cliente: {alocacao.cliente.nome}</Typography>
+              {alocacao.prioridade ? (
+                <Chip size="small" color="error" label="Prioritária" sx={{ alignSelf: 'flex-start' }} data-testid="vaga-prioridade" />
+              ) : null}
               <Typography color="text.secondary">
                 Funcionário: {alocacao.funcionario?.nome ?? '—'}
               </Typography>
