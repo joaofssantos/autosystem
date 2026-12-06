@@ -626,3 +626,61 @@ describe('R2/nits do parser', () => {
     expect(json(r).error.message).toMatch(/vFrete|duplicad|repetid/i);
   });
 });
+
+// ====================================================================== RODADA 3
+
+async function enderecoHttp() {
+  return app.server.listening ? `http://127.0.0.1:${(app.server.address() as { port: number }).port}` : app.listen({ port: 0, host: '127.0.0.1' });
+}
+
+describe('R3/mp — autenticação e permissão rodam ANTES do parse do multipart', () => {
+  const truncado = "--x\r\nContent-Disposition: form-data; name=\"arquivo\"; filename=\"a.xml\"\r\n\r\n<a>";
+  let endereco = '';
+  const enviar = (auth?: string) =>
+    fetch(`${endereco}${BASE}/previa`, {
+      method: 'POST',
+      headers: { ...(auth ? { authorization: auth } : {}), 'content-type': 'multipart/form-data; boundary=x' },
+      body: truncado,
+    });
+
+  it('truncado: sem token → 401; recepção → 403; mecânico → 403; dono → 400; /health 200 sempre', async () => {
+    endereco = await enderecoHttp();
+    const vivo = async () => expect((await fetch(`${endereco}/health`)).status).toBe(200);
+    expect((await enviar()).status).toBe(401);
+    await vivo();
+    expect((await enviar(`Bearer teste:receptionist:${T1}`)).status).toBe(403);
+    await vivo();
+    expect((await enviar(`Bearer teste:mechanic:${T1}`)).status).toBe(403);
+    await vivo();
+    expect((await enviar(`Bearer teste:owner:${T1}`)).status).toBe(400);
+    await vivo();
+  });
+
+  it('o corpo do não autenticado nem é lido (arquivo de 3 MB sem token → 401, não 400)', async () => {
+    const r = await app.inject({
+      method: 'POST',
+      url: `${BASE}/previa`,
+      headers: { 'content-type': 'multipart/form-data; boundary=x' },
+      payload: `--x\r\nContent-Disposition: form-data; name="arquivo"; filename="a.xml"\r\n\r\n${'a'.repeat(3_000_000)}\r\n--x--\r\n`,
+    });
+    expect(r.statusCode).toBe(401);
+  });
+});
+
+describe('R3/B2 — ReDoS no xmlBase64 não trava o event loop', () => {
+  it('200 mil espaços + "!" → 400 em < 1 s e um /health concorrente responde', async () => {
+    const endereco = await enderecoHttp();
+    const t0 = Date.now();
+    const [r, h] = await Promise.all([
+      fetch(`${endereco}${BASE}/confirmar`, {
+        method: 'POST',
+        headers: { authorization: `Bearer teste:owner:${T1}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ chave: '3'.repeat(44), xmlBase64: ' '.repeat(200_000) + '!', itens: [{ nItem: 1, acao: 'IGNORAR' }] }),
+      }),
+      fetch(`${endereco}/health`),
+    ]);
+    expect(r.status).toBe(400);
+    expect(h.status).toBe(200);
+    expect(Date.now() - t0).toBeLessThan(1000);
+  });
+});
