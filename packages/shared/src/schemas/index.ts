@@ -15,3 +15,4 @@ export * from './precificacao.schema.js';
 export * from './balcao.schema.js';
 export * from './preventiva.schema.js';
 export * from './indicadores.schema.js';
+export * from './dre.schema.js';

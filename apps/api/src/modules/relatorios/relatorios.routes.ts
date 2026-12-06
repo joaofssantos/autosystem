@@ -1,11 +1,12 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-import { hasPermission, IndicadoresQuerySchema } from '@oficina/shared';
+import { DreMensalQuerySchema, hasPermission, IndicadoresQuerySchema } from '@oficina/shared';
 
 import { authMiddleware, requirePermission, tenantMiddleware } from '../../middleware/tenant.middleware.js';
 import { cacheGet, cacheSet } from '../../lib/redis.js';
 import { BusinessRuleError, ForbiddenError, NotFoundError } from '../../lib/errors.js';
+import { DreService } from './dre.service.js';
 import { IndicadoresService } from './indicadores.service.js';
 import { RelatoriosService } from './relatorios.service.js';
 import {
@@ -80,6 +81,14 @@ export async function relatoriosRoutes(app: FastifyInstance) {
     '/relatorios/dre',
     { preHandler: [authMiddleware, tenantMiddleware, requirePermission('relatorio:financeiro')] },
     async (req) => {
+      // W2-7: `?mes=AAAA-MM&regime=` → DRE por categoria (custo:ver). Sem `mes`, o contrato antigo `de/ate`
+      // continua valendo (mesmos números por período arbitrário), com o CMV da data de entrega (J2).
+      if (typeof (req.query as Record<string, unknown>)?.mes === 'string') {
+        if (!hasPermission(req.user!.role, 'custo:ver')) throw new ForbiddenError('Sem permissão para esta ação');
+        const q = DreMensalQuerySchema.parse(req.query);
+        // Sem cache: reflete na hora categorias, alíquotas e lançamentos.
+        return { data: await new DreService(req.prisma!).calcular(q) };
+      }
       const query = DreQuerySchema.parse(req.query);
       const key = relatorioCacheKey({
         tipo: 'dre',

@@ -807,6 +807,9 @@ model Configuracao {
   // Indicadores econômicos (W2-5): início da apuração e meta de lucro em % (CHECK 0 ≤ x < 100 na migration).
   inicioApuracao  DateTime? @map("inicio_apuracao") @db.Date
   metaLucroEquipe Decimal?  @map("meta_lucro_equipe") @db.Decimal(5, 2)
+  // DRE (W2-7): alíquotas estimadas de imposto em % (CHECK 0 ≤ x < 100 na migration); nulo = não configurada.
+  aliquotaServicos Decimal? @map("aliquota_servicos") @db.Decimal(5, 2)
+  aliquotaPecas    Decimal? @map("aliquota_pecas") @db.Decimal(5, 2)
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
   updatedBy       String?  @map("updated_by")
@@ -1008,6 +1011,13 @@ enum NaturezaGasto {
   VARIAVEL
 }
 
+enum GrupoDre {
+  OPERACIONAL
+  ADMINISTRATIVA
+  FINANCEIRA
+  NAO_OPERACIONAL
+}
+
 enum TipoGasto {
   CUSTO
   DESPESA
@@ -1023,6 +1033,8 @@ model CategoriaFinanceira {
   tipoGasto  TipoGasto?              @map("tipo_gasto")
   // W2-9/I5: marcação estável de categoria de sistema (não depende do título editável). Ex.: COMISSAO_FUNCIONARIO.
   chaveSistema String?               @unique @map("chave_sistema")
+  // W2-7: grupo da categoria no DRE (nulo = "Sem classificação"). Vale para receita e despesa.
+  grupoDre   GrupoDre?               @map("grupo_dre")
   ativa      Boolean                 @default(true)
   createdAt  DateTime                @default(now()) @map("created_at")
   updatedAt  DateTime                @updatedAt @map("updated_at")
