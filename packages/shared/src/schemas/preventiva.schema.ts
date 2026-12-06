@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { DiaSchema } from './datas.schema.js';
+
 /** Validade do item (W1-10): 1..120 meses e 1..1.000.000 km; nulo = sem preventiva. */
 export const VALIDADE_MESES_MAX = 120;
 export const VALIDADE_KM_MAX = 1_000_000;
@@ -24,7 +26,7 @@ export type SituacaoPreventiva = z.infer<typeof SituacaoPreventivaSchema>;
 /** Teto de km (hodômetro) aceito nas entradas: evita estouro do int4 em kmSaida + validadeKm (G2). */
 export const KM_MAX = 9_999_999;
 
-const dia = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use AAAA-MM-DD');
+const dia = DiaSchema;
 
 export const ListarPreventivasQuerySchema = z.object({
   situacao: SituacaoPreventivaSchema.optional(),

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { DiaSchema } from './datas.schema.js';
 import { KM_MAX } from './preventiva.schema.js';
 
 /** ATRASADO não é situação: é derivado (ABERTO com início no passado). */
@@ -45,13 +46,7 @@ export const AbrirOsAgendamentoSchema = z.object({
 });
 export type AbrirOsAgendamento = z.infer<typeof AbrirOsAgendamentoSchema>;
 
-const dia = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use AAAA-MM-DD')
-  .refine((v) => {
-    const d = new Date(`${v}T00:00:00Z`);
-    return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(v);
-  }, 'Data inválida');
+const dia = DiaSchema;
 
 /** `de` e `ate` são dias de calendário em São Paulo, inclusivos. */
 export const ListarAgendaQuerySchema = z

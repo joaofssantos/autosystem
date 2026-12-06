@@ -61,6 +61,17 @@ await app.register(rateLimit, { max: env.RATE_LIMIT_MAX, timeWindow: '1 minute' 
 registrarLiberacaoTenant(app);
 
 app.setErrorHandler((err, req, reply) => {
+  // H2: corpo JSON malformado/vazio (erro de parse do Fastify) é erro do cliente, não 500.
+  const codigoFastify = (err as { code?: string }).code ?? '';
+  const erroDeParse =
+    (err as { statusCode?: number }).statusCode === 400 &&
+    (err instanceof SyntaxError || codigoFastify.startsWith('FST_ERR_CTP_'));
+  if (erroDeParse) {
+    return reply.status(400).send({
+      error: { code: 'INVALID_JSON', message: 'Corpo da requisição não é um JSON válido' },
+    });
+  }
+
   if (err instanceof ZodError) {
     return reply.status(400).send({
       error: { code: 'VALIDATION_ERROR', message: 'Erro de validação', details: err.flatten() },

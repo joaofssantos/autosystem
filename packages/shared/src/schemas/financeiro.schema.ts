@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { DiaSchema } from './datas.schema.js';
 import { PaginationSchema } from './pagination.schema.js';
 
 // Contrato do Financeiro mínimo (specs/financeiro-minimo/spec.md).
@@ -47,10 +48,7 @@ export const ValorMonetarioNaoNegativoSchema = z
   .max(999_999_999)
   .refine(centavos, { message: 'Use no máximo 2 casas decimais' });
 
-export const DataCalendarioSchema = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Data no formato AAAA-MM-DD')
-  .refine((s) => !Number.isNaN(new Date(`${s}T00:00:00.000Z`).getTime()), { message: 'Data inválida' });
+export const DataCalendarioSchema = DiaSchema;
 
 // ---------- Contas ----------
 

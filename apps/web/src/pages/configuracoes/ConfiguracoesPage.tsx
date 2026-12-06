@@ -24,6 +24,7 @@ import { useCan } from '../../lib/permissions.js';
 import { IntegracaoStatus } from './components/IntegracaoStatus.js';
 import { LogoUploader } from './components/LogoUploader.js';
 import { MetodoPrecoSection } from './components/MetodoPrecoSection.js';
+import { IndicadoresConfigSection } from './components/IndicadoresConfigSection.js';
 import { LimitesDescontoSection } from './components/LimitesDescontoSection.js';
 import { TemplateEditor } from './components/TemplateEditor.js';
 
@@ -63,6 +64,7 @@ export function ConfiguracoesPage() {
   const q = useConfiguracao();
   const canFinanceiro = useCan('financeiro:read');
   const canConfig = useCan('config:write');
+  const canIndicadores = useCan('config:indicadores');
   const salvar = useAtualizarConfig();
   const testar = useTestarWhatsapp();
 
@@ -218,6 +220,12 @@ export function ConfiguracoesPage() {
             <>
               <Divider />
               <LimitesDescontoSection />
+            </>
+          ) : null}
+          {canIndicadores ? (
+            <>
+              <Divider />
+              <IndicadoresConfigSection />
             </>
           ) : null}
         </Stack>

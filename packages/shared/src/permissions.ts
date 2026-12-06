@@ -81,6 +81,8 @@ export const PERMISSIONS = {
   'config:read': ['owner', 'manager'],
   'config:write': ['owner'],
   'config:billing': ['owner'],
+  // W2-5: só meta de lucro e início da apuração (o resto da configuração segue 'config:write').
+  'config:indicadores': ['owner', 'manager'],
 } as const;
 
 export type Permission = keyof typeof PERMISSIONS;

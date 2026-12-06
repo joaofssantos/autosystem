@@ -29,6 +29,10 @@ export type Configuracao = {
   limiteDescontoPecas?: string | number | null;
   limiteDescontoServicos?: string | number | null;
   metodoPreco?: MetodoPreco;
+  /** AAAA-MM-DD (data de calendário). */
+  inicioApuracao?: string | null;
+  /** % de lucro desejado (0 ≤ x < 100). */
+  metaLucroEquipe?: string | number | null;
   updatedAt?: string;
 };
 

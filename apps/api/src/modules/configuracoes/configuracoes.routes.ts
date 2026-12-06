@@ -1,9 +1,14 @@
 import type { FastifyInstance } from 'fastify';
 import type { Prisma } from '@prisma/client';
 
+import { hasPermission } from '@oficina/shared';
+
+import { ForbiddenError } from '../../lib/errors.js';
 import { authMiddleware, requirePermission, tenantMiddleware } from '../../middleware/tenant.middleware.js';
 import { ConfiguracaoService } from './configuracoes.service.js';
 import { AtualizarConfiguracaoBodySchema, LogoBodySchema } from './configuracoes.schema.js';
+
+const CAMPOS_INDICADORES: ReadonlySet<string> = new Set(['inicioApuracao', 'metaLucroEquipe']);
 
 export async function configuracoesRoutes(app: FastifyInstance) {
   app.get(
@@ -17,13 +22,20 @@ export async function configuracoesRoutes(app: FastifyInstance) {
 
   app.put(
     '/configuracoes',
-    { preHandler: [authMiddleware, tenantMiddleware, requirePermission('config:write')] },
+    { preHandler: [authMiddleware, tenantMiddleware, requirePermission('config:indicadores')] },
     async (req) => {
       const body = AtualizarConfiguracaoBodySchema.parse(req.body);
+      // Gerente só altera meta de lucro e início da apuração; o restante continua exclusivo do dono.
+      if (!hasPermission(req.user!.role, 'config:write')) {
+        const fora = Object.keys(body).filter((k) => !CAMPOS_INDICADORES.has(k));
+        if (fora.length) throw new ForbiddenError('Sem permissão para esta ação');
+      }
       const service = new ConfiguracaoService(req.prisma!);
+      const { inicioApuracao, ...resto } = body;
       const data: Prisma.ConfiguracaoUpdateInput = {
-        ...body,
+        ...resto,
         endereco: body.endereco as Prisma.InputJsonValue | undefined,
+        ...(inicioApuracao !== undefined ? { inicioApuracao: inicioApuracao === null ? null : new Date(`${inicioApuracao}T00:00:00.000Z`) } : {}),
       };
       return service.atualizar(data, req.user!.id);
     },

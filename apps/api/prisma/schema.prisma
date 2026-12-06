@@ -804,6 +804,9 @@ model Configuracao {
   limiteDescontoPecas    Decimal? @map("limite_desconto_pecas") @db.Decimal(5, 2)
   limiteDescontoServicos Decimal? @map("limite_desconto_servicos") @db.Decimal(5, 2)
   metodoPreco     MetodoPreco @default(MARGEM) @map("metodo_preco")
+  // Indicadores econômicos (W2-5): início da apuração e meta de lucro em % (CHECK 0 ≤ x < 100 na migration).
+  inicioApuracao  DateTime? @map("inicio_apuracao") @db.Date
+  metaLucroEquipe Decimal?  @map("meta_lucro_equipe") @db.Decimal(5, 2)
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
   updatedBy       String?  @map("updated_by")

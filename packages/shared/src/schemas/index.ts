@@ -1,3 +1,4 @@
+export * from './datas.schema.js';
 export * from './pagination.schema.js';
 export * from './cadastros.schema.js';
 export * from './patio.schema.js';
@@ -13,3 +14,4 @@ export * from './agenda.schema.js';
 export * from './precificacao.schema.js';
 export * from './balcao.schema.js';
 export * from './preventiva.schema.js';
+export * from './indicadores.schema.js';
