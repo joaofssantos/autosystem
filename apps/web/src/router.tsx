@@ -84,6 +84,7 @@ export const router = createBrowserRouter([
       { path: 'financeiro/contas-pagar', element: lazyPage(() => import('./pages/financeiro/ContasPagarPage.js').then((m) => ({ default: m.ContasPagarPage }))) },
       { path: 'crm/config', element: lazyPage(() => import('./pages/crm/CrmConfigPage.js').then((m) => ({ default: m.CrmConfigPage }))) },
       { path: 'relatorios', element: lazyPage(() => import('./pages/relatorios/RelatoriosHubPage.js').then((m) => ({ default: m.RelatoriosHubPage }))) },
+      { path: 'relatorios/dre', element: lazyPage(() => import('./pages/relatorios/DrePage.js').then((m) => ({ default: m.DrePage }))) },
       { path: 'relatorios/indicadores', element: lazyPage(() => import('./pages/relatorios/IndicadoresPage.js').then((m) => ({ default: m.IndicadoresPage }))) },
       { path: 'relatorios/produtividade', element: lazyPage(() => import('./pages/relatorios/ProdutividadePage.js').then((m) => ({ default: m.ProdutividadePage }))) },
       { path: 'relatorios/financeiro', element: lazyPage(() => import('./pages/relatorios/FinanceiroPage.js').then((m) => ({ default: m.FinanceiroPage }))) },

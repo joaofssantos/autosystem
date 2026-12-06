@@ -2,7 +2,6 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 
 import {
   clientesRelatorio,
-  dre,
   estoqueRelatorio,
   exportStatus,
   exportarRelatorio,
@@ -10,7 +9,6 @@ import {
   historicoVeiculo,
   produtividade,
   type ClientesRelatorioParams,
-  type DreParams,
   type EstoqueRelatorioParams,
   type ExportTipo,
   type FinanceiroParams,
@@ -21,7 +19,6 @@ import {
 const keys = {
   produtividade: (p: ProdutividadeParams) => ['relatorios', 'produtividade', p] as const,
   financeiro: (p: FinanceiroParams) => ['relatorios', 'financeiro', p] as const,
-  dre: (p: DreParams) => ['relatorios', 'dre', p] as const,
   estoque: (p: EstoqueRelatorioParams) => ['relatorios', 'estoque', p] as const,
   clientes: (p: ClientesRelatorioParams) => ['relatorios', 'clientes', p] as const,
   veiculo: (id: string) => ['relatorios', 'veiculo', id] as const,
@@ -33,10 +30,6 @@ export function useProdutividade(params: ProdutividadeParams) {
 
 export function useFinanceiro(params: FinanceiroParams) {
   return useQuery({ queryKey: keys.financeiro(params), queryFn: () => financeiro(params) });
-}
-
-export function useDre(params: DreParams) {
-  return useQuery({ queryKey: keys.dre(params), queryFn: () => dre(params) });
 }
 
 export function useEstoqueRelatorio(params: EstoqueRelatorioParams) {

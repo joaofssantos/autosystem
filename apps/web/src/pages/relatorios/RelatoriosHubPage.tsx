@@ -1,4 +1,4 @@
-import { Assessment, Groups, Inventory2, Paid, QueryStats, TrendingUp } from '@mui/icons-material';
+import { Assessment, Groups, Receipt, Inventory2, Paid, QueryStats, TrendingUp } from '@mui/icons-material';
 import { Box, Card, CardActionArea, CardContent, Grid, Stack, Typography } from '@mui/material';
 import { Link } from 'react-router-dom';
 
@@ -42,7 +42,27 @@ export function RelatoriosHubPage() {
                     <Box>
                       <Typography fontWeight={900}>Financeiro</Typography>
                       <Typography variant="caption" color="text.secondary">
-                        KPIs + DRE
+                        KPIs do período
+                      </Typography>
+                    </Box>
+                  </Stack>
+                </CardContent>
+              </CardActionArea>
+            </Card>
+          </Grid>
+        ) : null}
+
+        {canFinance ? (
+          <Grid item xs={12} md={4}>
+            <Card sx={{ borderRadius: 3 }}>
+              <CardActionArea component={Link} to="/relatorios/dre" data-testid="hub-dre">
+                <CardContent>
+                  <Stack direction="row" spacing={1.5} alignItems="center">
+                    <Receipt color="action" />
+                    <Box>
+                      <Typography fontWeight={900}>DRE</Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        Resultado do mês por categoria (competência ou caixa)
                       </Typography>
                     </Box>
                   </Stack>
