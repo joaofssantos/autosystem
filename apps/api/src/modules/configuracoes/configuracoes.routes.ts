@@ -21,9 +21,11 @@ export async function configuracoesRoutes(app: FastifyInstance) {
     async (req) => {
       const body = AtualizarConfiguracaoBodySchema.parse(req.body);
       const service = new ConfiguracaoService(req.prisma!);
+      const { inicioApuracao, ...resto } = body;
       const data: Prisma.ConfiguracaoUpdateInput = {
-        ...body,
+        ...resto,
         endereco: body.endereco as Prisma.InputJsonValue | undefined,
+        ...(inicioApuracao !== undefined ? { inicioApuracao: inicioApuracao === null ? null : new Date(`${inicioApuracao}T00:00:00.000Z`) } : {}),
       };
       return service.atualizar(data, req.user!.id);
     },

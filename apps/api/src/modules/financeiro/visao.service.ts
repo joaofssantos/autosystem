@@ -64,15 +64,23 @@ function janelas(de: string, ate: string, dataHoje: string) {
 const ORDEM = [{ vencimento: 'asc' as const }, { id: 'asc' as const }];
 const SOMA = { valor: true, valorPago: true } as const;
 
+/**
+ * Recebido no período (regime de caixa): baixas de título a receber não estornadas pela data do pagamento.
+ * Fonte única — a visão financeira e os indicadores (W2-5) leem o "recebido" daqui.
+ */
+export async function recebidoNoPeriodo(tx: Tx, de: string, ate: string): Promise<Prisma.Decimal> {
+  const baixas = await tx.baixaTitulo.aggregate({
+    where: { estornadaEm: null, dataPagamento: { gte: paraDate(de), lte: paraDate(ate) } },
+    _sum: { valor: true },
+  });
+  return baixas._sum.valor ?? ZERO;
+}
+
 async function ladoReceber(tx: Tx, de: string, ate: string, dataHoje: string) {
   const j = janelas(de, ate, dataHoje);
   const atrasadas = await tx.tituloReceber.aggregate({ where: j.atrasadas, _sum: SOMA, _count: { _all: true } });
   const anteriores = await tx.tituloReceber.aggregate({ where: j.anteriores, _sum: SOMA });
   const proximas = await tx.tituloReceber.aggregate({ where: j.proximas, _sum: SOMA });
-  const baixas = await tx.baixaTitulo.aggregate({
-    where: { estornadaEm: null, dataPagamento: j.noMes },
-    _sum: { valor: true },
-  });
   const lista = await tx.tituloReceber.findMany({
     where: j.atrasadas,
     orderBy: ORDEM,
@@ -87,7 +95,7 @@ async function ladoReceber(tx: Tx, de: string, ate: string, dataHoje: string) {
     atrasadas: aberto(atrasadas._sum),
     anteriores: aberto(anteriores._sum),
     proximas: aberto(proximas._sum),
-    realizado: baixas._sum.valor ?? ZERO,
+    realizado: await recebidoNoPeriodo(tx, de, ate),
     qtdAtrasadas: atrasadas._count._all,
     lista: lista.map((t) => ({
       ...t,

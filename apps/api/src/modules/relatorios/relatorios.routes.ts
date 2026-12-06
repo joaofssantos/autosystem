@@ -1,11 +1,12 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-import { hasPermission } from '@oficina/shared';
+import { hasPermission, IndicadoresQuerySchema } from '@oficina/shared';
 
 import { authMiddleware, requirePermission, tenantMiddleware } from '../../middleware/tenant.middleware.js';
 import { cacheGet, cacheSet } from '../../lib/redis.js';
 import { BusinessRuleError, ForbiddenError, NotFoundError } from '../../lib/errors.js';
+import { IndicadoresService } from './indicadores.service.js';
 import { RelatoriosService } from './relatorios.service.js';
 import {
   ClientesQuerySchema,
@@ -62,6 +63,16 @@ export async function relatoriosRoutes(app: FastifyInstance) {
         const service = new RelatoriosService(req.prisma!);
         return service.financeiro(query);
       });
+    },
+  );
+
+  // W2-5: indicadores econômicos. Sem cache: reflete na hora a meta/início da apuração e os lançamentos.
+  app.get(
+    '/relatorios/indicadores',
+    { preHandler: [authMiddleware, tenantMiddleware, requirePermission('relatorio:financeiro')] },
+    async (req) => {
+      const query = IndicadoresQuerySchema.parse(req.query);
+      return { data: await new IndicadoresService(req.prisma!).calcular(query) };
     },
   );
 

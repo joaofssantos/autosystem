@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { LimiteDescontoPctSchema, MetodoPrecoSchema } from '@oficina/shared';
+import { DiaSchema, LimiteDescontoPctSchema, MetaLucroEquipeSchema, MetodoPrecoSchema } from '@oficina/shared';
 
 export const AtualizarConfiguracaoBodySchema = z.object({
   nomeOficina: z.string().min(1).optional(),
@@ -29,6 +29,9 @@ export const AtualizarConfiguracaoBodySchema = z.object({
   limiteDescontoPecas: LimiteDescontoPctSchema,
   limiteDescontoServicos: LimiteDescontoPctSchema,
   metodoPreco: MetodoPrecoSchema.optional(),
+  // W2-5: início da apuração (AAAA-MM-DD) e meta de lucro da equipe (%, 0 ≤ x < 100); null limpa.
+  inicioApuracao: DiaSchema.nullable().optional(),
+  metaLucroEquipe: MetaLucroEquipeSchema,
 });
 
 export const LogoBodySchema = z.object({
