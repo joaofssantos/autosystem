@@ -22,6 +22,8 @@ export function useCategorias(enabled = true) {
 export const useCriarCategoria = () => useMutacao((d: CategoriaFinanceiraInput) => svc.criarCategoria(d));
 export const useAtualizarCategoria = () =>
   useMutacao((v: { id: string; data: AtualizarCategoriaFinanceiraInput }) => svc.atualizarCategoria(v.id, v.data));
+export const useDefinirCategoriaComissao = () =>
+  useMutacao((v: { id: string; comissao: boolean }) => svc.definirCategoriaComissao(v.id, v.comissao));
 export const useRemoverCategoria = () => useMutacao((id: string) => svc.removerCategoria(id));
 
 export function useTitulosPagar(params: ListarTitulosPagarQueryInput) {

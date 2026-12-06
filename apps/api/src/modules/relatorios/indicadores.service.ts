@@ -113,6 +113,11 @@ export class IndicadoresService {
           );
         }
 
+        // Minor 2: sem categoria marcada como "de comissões", a comissão paga cai no CF/CO como despesa comum.
+        if (meses.length && !(await this.haCategoriaComissao(tx))) {
+          avisos.push('Nenhuma categoria de despesa marcada como "de comissões": o dono pode marcá-la em Financeiro › Categorias.');
+        }
+
         const dados = meses.length ? await this.series(tx, de, ate, meses) : null;
         const dto = this.montar(meses, dados, mesCorrente, meta);
 
@@ -155,6 +160,12 @@ export class IndicadoresService {
          AND c.chave_sistema IS DISTINCT FROM ${CHAVE_COMISSAO}
          AND b.data_pagamento BETWEEN ${dia0}::date AND ${dia1}::date`);
     return Number(r?.n ?? 0);
+  }
+
+  private async haCategoriaComissao(tx: Tx): Promise<boolean> {
+    const [r] = await tx.$queryRaw<Array<{ n: bigint }>>(Prisma.sql`
+      SELECT COUNT(*) AS n FROM categorias_financeiras WHERE chave_sistema = ${CHAVE_COMISSAO} AND deleted_at IS NULL`);
+    return Number(r?.n ?? 0) > 0;
   }
 
   private async contarPagasComissao(tx: Tx, dia0: string, dia1: string): Promise<number> {

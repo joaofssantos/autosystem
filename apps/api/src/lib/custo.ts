@@ -26,9 +26,6 @@ export const CAMPOS_DE_CUSTO: ReadonlySet<string> = new Set([
   'margemPercent',
 ]);
 
-/** Campos que só são custo dentro de pedido de compra (nas outras rotas são preço de venda/total de venda). */
-const CAMPOS_DO_PEDIDO: ReadonlySet<string> = new Set(['total', 'precoUnitario']);
-
 export const CAMPOS_DE_CUSTO_NA_ESCRITA = ['precoCompra', 'lucroPadrao', 'custo'] as const;
 
 const ehObjetoSimples = (v: unknown): v is Record<string, unknown> => {
@@ -56,13 +53,31 @@ export function assegurarGravarCusto(role: Parameters<typeof hasPermission>[0], 
   }
 }
 
+/** Remove `total`/`precoUnitario` só do pedido (raiz de `data`) e de `itens[]` — nunca de `meta` nem de outro nível. */
+function removerCustoDoPedido(pedido: unknown): unknown {
+  if (!ehObjetoSimples(pedido)) return pedido;
+  const saida: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(pedido)) {
+    if (k === 'total') continue;
+    saida[k] =
+      k === 'itens' && Array.isArray(v)
+        ? v.map((i) => (ehObjetoSimples(i) ? Object.fromEntries(Object.entries(i).filter(([c]) => c !== 'precoUnitario')) : i))
+        : v;
+  }
+  return saida;
+}
+
 /** Hook global: toda resposta JSON de quem não tem `custo:ver` sai sem os campos de custo. */
 export function registrarRemocaoDeCusto(app: FastifyInstance) {
   app.addHook('preSerialization', async (req, _reply, payload) => {
     const role = req.user?.role;
     if (!role || hasPermission(role, 'custo:ver')) return payload;
     const emPedidos = (req.routeOptions?.url ?? '').startsWith('/api/v1/estoque/pedidos');
-    const proibidas = emPedidos ? new Set([...CAMPOS_DE_CUSTO, ...CAMPOS_DO_PEDIDO]) : CAMPOS_DE_CUSTO;
-    return removerCampos(payload, proibidas);
+    let saida = removerCampos(payload, CAMPOS_DE_CUSTO);
+    if (emPedidos && ehObjetoSimples(saida) && 'data' in saida) {
+      const data = saida.data;
+      saida = { ...saida, data: Array.isArray(data) ? data.map(removerCustoDoPedido) : removerCustoDoPedido(data) };
+    }
+    return saida;
   });
 }

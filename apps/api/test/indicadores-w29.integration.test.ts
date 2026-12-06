@@ -113,3 +113,46 @@ describe('I5 — "Comissão funcionário" (categoria de sistema) fica fora do CF
     expect(r.avisos.join(' ')).not.toMatch(/Comissão funcionário/);
   });
 });
+
+describe('Minor 2 — o dono escolhe a categoria "de comissões"', () => {
+  const gerente = () => makeApi(() => app, { authorization: `Bearer teste:manager:${T1}` });
+  const recep = () => makeApi(() => app, { authorization: `Bearer teste:receptionist:${T1}` });
+  const marcar = (api: ReturnType<typeof makeApi>, id: string, comissao: boolean) =>
+    api.raw('PUT', `/api/v1/financeiro/categorias/${id}/comissao`, { comissao });
+  const lista = async () => (await owner.get('/api/v1/financeiro/categorias')).data as Array<{ id: string; comissao: boolean }>;
+
+  it('só o dono marca (403 para gerente e recepção); a marca é única e migra de uma categoria para outra', async () => {
+    const a = await mkCategoria('Comissões A', { natureza: 'VARIAVEL', tipoGasto: 'CUSTO' });
+    const b = await mkCategoria('Comissões B', { natureza: 'VARIAVEL', tipoGasto: 'CUSTO' });
+    expect((await marcar(gerente(), a.id, true)).statusCode).toBe(403);
+    expect((await marcar(recep(), a.id, true)).statusCode).toBe(403);
+    expect((await marcar(owner, a.id, true)).statusCode).toBe(200);
+    expect((await lista()).filter((c) => c.comissao).map((c) => c.id)).toEqual([a.id]);
+    expect((await marcar(owner, b.id, true)).statusCode).toBe(200);
+    expect((await lista()).filter((c) => c.comissao).map((c) => c.id)).toEqual([b.id]);
+    // desmarcar uma que não é a marcada não mexe na marcada
+    expect((await marcar(owner, a.id, false)).statusCode).toBe(200);
+    expect((await lista()).filter((c) => c.comissao).map((c) => c.id)).toEqual([b.id]);
+  });
+
+  it('receita e categoria excluída não podem ser a de comissões (422/404)', async () => {
+    const receita = await (await prisma()).categoriaFinanceira.create({ data: { titulo: `Receita M2 ${sufixo()}`, tipo: 'RECEITA' } });
+    expect((await marcar(owner, receita.id, true)).statusCode).toBe(422);
+    const morta = await mkCategoria('Excluída M2', { deletedAt: new Date() });
+    expect((await marcar(owner, morta.id, true)).statusCode).toBe(404);
+  });
+
+  it('a categoria marcada passa a ficar fora do CF; sem nenhuma marcada, os indicadores avisam', async () => {
+    const a = await mkCategoria('Comissões C', { natureza: 'VARIAVEL', tipoGasto: 'CUSTO' });
+    await owner.raw('PUT', `/api/v1/financeiro/categorias/${a.id}/comissao`, { comissao: true });
+    await pagar(a.id, 300, '2026-03-10');
+    const com = await ind('?de=2026-03&ate=2026-03');
+    expect(com.meses[0].cf).toBe('0.00');
+    expect(com.avisos.join(' ')).not.toMatch(/nenhuma categoria.*comiss/i);
+
+    await owner.raw('PUT', `/api/v1/financeiro/categorias/${a.id}/comissao`, { comissao: false });
+    const sem = await ind('?de=2026-03&ate=2026-03');
+    expect(sem.avisos.join(' ')).toMatch(/nenhuma categoria.*comiss/i);
+    expect(sem.meses[0].cf).toBe('300.00');
+  });
+});

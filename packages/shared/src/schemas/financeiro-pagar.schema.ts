@@ -153,6 +153,8 @@ export type CategoriaFinanceiraDTO = {
   natureza: NaturezaGasto | null;
   tipoGasto: TipoGasto | null;
   ativa: boolean;
+  /** É a categoria "de comissões" (no máximo uma; só o dono marca). */
+  comissao: boolean;
 };
 
 export type BaixaPagarDTO = {

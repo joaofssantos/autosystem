@@ -23,8 +23,15 @@ import { useState } from 'react';
 import type { CategoriaFinanceiraDTO, NaturezaGasto, TipoCategoriaFinanceira, TipoGasto } from '@oficina/shared';
 
 import { ConfirmDialog } from '../../../components/ConfirmDialog.js';
-import { useAtualizarCategoria, useCategorias, useCriarCategoria, useRemoverCategoria } from '../../../hooks/usePagar.js';
+import {
+  useAtualizarCategoria,
+  useCategorias,
+  useCriarCategoria,
+  useDefinirCategoriaComissao,
+  useRemoverCategoria,
+} from '../../../hooks/usePagar.js';
 import { apiErrorMessage } from '../../../lib/errors.js';
+import { useCan } from '../../../lib/permissions.js';
 
 const NATUREZA: Record<NaturezaGasto, string> = { FIXA: 'Fixa', VARIAVEL: 'Variável' };
 const GASTO: Record<TipoGasto, string> = { CUSTO: 'Custo', DESPESA: 'Despesa' };
@@ -113,6 +120,8 @@ export function CategoriasSection(props: { canConfig: boolean }) {
   const q = useCategorias();
   const atualizar = useAtualizarCategoria();
   const remover = useRemoverCategoria();
+  const definirComissao = useDefinirCategoriaComissao();
+  const ehDono = useCan('config:write'); // só o dono escolhe a categoria "de comissões"
   const [edit, setEdit] = useState<{ categoria: CategoriaFinanceiraDTO | null } | null>(null);
   const [del, setDel] = useState<CategoriaFinanceiraDTO | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -163,9 +172,21 @@ export function CategoriasSection(props: { canConfig: boolean }) {
                 <TableCell>{TIPO[c.tipo]}</TableCell>
                 <TableCell>{c.natureza && c.tipoGasto ? `${GASTO[c.tipoGasto]} · ${NATUREZA[c.natureza].toLowerCase()}` : '—'}</TableCell>
                 <TableCell>{rows.find((p) => p.id === c.grupoPaiId)?.titulo ?? '—'}</TableCell>
-                <TableCell>{c.ativa ? <Chip size="small" color="success" label="Ativa" /> : <Chip size="small" label="Inativa" />}</TableCell>
+                <TableCell>
+                  {c.ativa ? <Chip size="small" color="success" label="Ativa" /> : <Chip size="small" label="Inativa" />}
+                  {c.comissao ? <Chip size="small" color="info" label="Comissões" sx={{ ml: 0.5 }} data-testid="categoria-comissao-chip" /> : null}
+                </TableCell>
                 {props.canConfig ? (
                   <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                    {ehDono && c.tipo === 'DESPESA' ? (
+                      <Button
+                        size="small"
+                        onClick={() => tentar(() => definirComissao.mutateAsync({ id: c.id, comissao: !c.comissao }), 'Erro ao definir a categoria de comissões.')}
+                        data-testid="categoria-comissao"
+                      >
+                        {c.comissao ? 'Desmarcar comissões' : 'Marcar como comissões'}
+                      </Button>
+                    ) : null}
                     <Button size="small" onClick={() => tentar(() => atualizar.mutateAsync({ id: c.id, data: { ativa: !c.ativa } }), 'Erro ao alterar a categoria.')} data-testid="categoria-ativar">
                       {c.ativa ? 'Inativar' : 'Ativar'}
                     </Button>

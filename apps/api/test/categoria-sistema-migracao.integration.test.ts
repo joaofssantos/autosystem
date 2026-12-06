@@ -64,3 +64,26 @@ describe('migração da categoria de sistema (aditiva)', () => {
     ).rejects.toThrow();
   });
 });
+
+describe('backfill não depende de collation nem de acento/caixa do título', () => {
+  for (const titulo of ['COMISSÃO FUNCIONÁRIO', 'Comissao funcionario', ' comissão Funcionário ']) {
+    it(`marca "${titulo}"`, async () => {
+      const schema = `tenant_catsis_${sufixo()}`;
+      migrarAteAntes(schema);
+      const d = new PrismaClient({ datasources: { db: { url: urlDoSchema(schema) } } });
+      try {
+        const id = randomUUID();
+        await d.$executeRawUnsafe(
+          `INSERT INTO categorias_financeiras (id, titulo, tipo, natureza, updated_at) VALUES ($1, $2, 'DESPESA', 'VARIAVEL', now())`,
+          id,
+          titulo,
+        );
+        migrar(schema);
+        const [r] = await d.$queryRawUnsafe<Array<{ chave_sistema: string | null }>>(`SELECT chave_sistema FROM categorias_financeiras WHERE id = $1`, id);
+        expect(r.chave_sistema).toBe('COMISSAO_FUNCIONARIO');
+      } finally {
+        await d.$disconnect();
+      }
+    }, 180000);
+  }
+});

@@ -37,6 +37,58 @@ test.describe('W2-9 permissões finas', () => {
     await expect(page.getByTestId('btn-excluidos-produtos')).toHaveCount(0);
   });
 
+  test('pedidos de compra: mecânico sem coluna Total mantém a paginação (página 2 acessível)', async ({ page }) => {
+    // A API do e2e responde como dono: simula o formato que o servidor devolve ao mecânico (pedido sem `total`, `meta` íntegro).
+    const pedido = (n: number) => ({ id: `ped-${n}`, fornecedorId: 'f1', status: 'RASCUNHO', createdAt: '2026-12-01T00:00:00.000Z', fornecedor: { id: 'f1', nome: 'Forn' } });
+    await page.route('**/api/v1/estoque/pedidos?**', async (route) => {
+      const url = new URL(route.request().url());
+      const pg = Number(url.searchParams.get('page') ?? 1);
+      const size = Number(url.searchParams.get('pageSize') ?? 20);
+      const todos = Array.from({ length: 25 }, (_, i) => pedido(i + 1));
+      await route.fulfill({
+        json: { data: todos.slice((pg - 1) * size, pg * size), meta: { total: 25, page: pg, pageSize: size, totalPages: Math.ceil(25 / size) } },
+      });
+    });
+    await page.evaluate(() => localStorage.setItem('dev-role', 'mechanic'));
+    await page.goto('/estoque');
+    await page.getByRole('tab', { name: 'Pedidos de Compra' }).click();
+    await page.waitForSelector('.MuiDataGrid-root');
+    await expect(page.getByRole('columnheader', { name: 'Total', exact: true })).toHaveCount(0);
+    await expect(page.getByText(/1–20 (of|de) 25/)).toBeVisible();
+    const proxima = page.getByRole('button', { name: /next page|próxima página/i });
+    await expect(proxima).toBeEnabled();
+    await proxima.click();
+    await expect(page.getByText(/21–25 (of|de) 25/)).toBeVisible();
+  });
+
+  test('categorias: dono marca/desmarca a categoria de comissões; gerente não vê o botão', async ({ page }) => {
+    const titulo = `Comissões e2e ${Date.now()}`;
+    await page.goto('/configuracoes');
+    await page.getByTestId('tab-financeiro').click();
+    await page.getByTestId('categoria-nova').click();
+    await page.getByTestId('categoria-titulo').fill(titulo);
+    await page.getByTestId('categoria-salvar').click();
+    const linha = page.getByTestId('categoria-row').filter({ hasText: titulo });
+    const original = page.getByTestId('categoria-row').filter({ has: page.getByTestId('categoria-comissao-chip') }).filter({ hasNotText: titulo });
+    const tinhaOriginal = (await original.count()) > 0;
+    await linha.getByTestId('categoria-comissao').click();
+    await expect(linha.getByTestId('categoria-comissao-chip')).toBeVisible();
+    await expect(page.getByTestId('categoria-comissao-chip')).toHaveCount(1); // no máximo uma
+    await linha.getByTestId('categoria-comissao').click();
+    await expect(linha.getByTestId('categoria-comissao-chip')).toHaveCount(0);
+    if (tinhaOriginal) {
+      // devolve a marca à categoria de sistema do seed (marcar a nossa a tinha movido)
+      await page.getByTestId('categoria-row').filter({ hasText: 'Comissão funcionário' }).getByTestId('categoria-comissao').click();
+      await expect(page.getByTestId('categoria-comissao-chip')).toHaveCount(1);
+    }
+
+    await page.evaluate(() => localStorage.setItem('dev-role', 'manager'));
+    await page.reload();
+    await page.getByTestId('tab-financeiro').click();
+    await expect(page.getByTestId('categoria-row').first()).toBeVisible();
+    await expect(page.getByTestId('categoria-comissao')).toHaveCount(0);
+  });
+
   test('restaurar: dono restaura cliente excluído; gerente não vê o botão', async ({ page, request }) => {
     const nome = `Cliente Excluído ${Date.now()}`;
     const cliente = await enviar<{ id: string }>(request, '/api/v1/clientes', { tipo: 'PF', nome });

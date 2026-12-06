@@ -153,10 +153,24 @@ describe('W2-9 custo:ver — a API remove custo/margem para quem não vê', () =
   it('pedidos de compra: sem custo (preço unitário e total) para quem não vê custo', async () => {
     for (const api of [mecanico, recep]) {
       const lista = await api.get('/api/v1/estoque/pedidos');
-      expect(JSON.stringify(lista)).not.toContain('"total"');
+      expect(JSON.stringify(lista.data)).not.toContain('"total"');
       const um = await api.get(`/api/v1/estoque/pedidos/${pedidoId}`);
       expect(JSON.stringify(um)).not.toContain('precoUnitario');
       expect(JSON.stringify(um)).not.toContain('"total"');
+    }
+  });
+
+  it('pedidos de compra: a paginação (meta.total/page/totalPages) sobrevive à remoção de custo', async () => {
+    const ref = await owner.get('/api/v1/estoque/pedidos?pageSize=1');
+    for (const api of [mecanico, recep]) {
+      const lista = await api.get('/api/v1/estoque/pedidos?pageSize=1');
+      expect(lista.meta.total).toBeGreaterThanOrEqual(1);
+      expect(lista.meta.total).toBe(ref.meta.total);
+      expect(lista.meta).toEqual(ref.meta);
+      expect(lista.data[0]).not.toHaveProperty('total');
+      const um = (await api.get(`/api/v1/estoque/pedidos/${pedidoId}`)).data;
+      expect(um).not.toHaveProperty('total');
+      for (const it of um.itens ?? []) expect(it).not.toHaveProperty('precoUnitario');
     }
   });
 
