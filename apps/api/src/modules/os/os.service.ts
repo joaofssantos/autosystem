@@ -60,7 +60,9 @@ function avisosDoItem(item: { origem: OrigemPeca | null; precoUnitario: Prisma.D
 }
 
 /** Fornecedor da compra: ativo e do mesmo tenant (a conexão já é do schema do tenant); senão 400. */
-async function assegurarFornecedor(tx: Prisma.TransactionClient, fornecedorId: string) {
+async function assegurarFornecedor(tx: Prisma.TransactionClient, fornecedorId: string, gravado?: string | null) {
+  // N2 (W3-A): manter o fornecedor que já está gravado no item é sempre válido, mesmo inativo (o histórico não some).
+  if (gravado && fornecedorId === gravado) return;
   const f = await tx.fornecedor.findFirst({ where: { id: fornecedorId, deletedAt: null, ativo: true }, select: { id: true } });
   if (!f) throw new ValidationError('Fornecedor não encontrado ou inativo');
 }
@@ -522,16 +524,17 @@ export class OsService {
   }
 
   async atualizarItem(osId: string, itemId: string, data: AtualizarItemBody, quem: QuemGrava) {
-    const existing = await this.prisma.osItem.findFirst({ where: { id: itemId, ordemServicoId: osId } });
-    if (!existing) throw new NotFoundError('Item não encontrado');
-
-    // Trocar o tipo mexe em estoque e comissão: o caminho é remover o item e incluir de novo.
-    if (data.tipo && data.tipo !== existing.tipo) {
-      throw new ValidationError('Não é possível trocar o tipo do item: remova-o e inclua de novo');
-    }
-
     const updated = await this.prisma.$transaction(async (tx) => {
       await travarOs(tx, osId);
+      // N1 (W3-A): o item é lido DEPOIS da trava da OS — lido antes, um PUT concorrente sobrescrevia (lost update)
+      // o custo que o PATCH /custo acabara de gravar.
+      const existing = await tx.osItem.findFirst({ where: { id: itemId, ordemServicoId: osId } });
+      if (!existing) throw new NotFoundError('Item não encontrado');
+
+      // Trocar o tipo mexe em estoque e comissão: o caminho é remover o item e incluir de novo.
+      if (data.tipo && data.tipo !== existing.tipo) {
+        throw new ValidationError('Não é possível trocar o tipo do item: remova-o e inclua de novo');
+      }
       let precoUnitario: Prisma.Decimal | undefined;
 
       if (existing.tipo === 'PECA') {
@@ -570,7 +573,7 @@ export class OsService {
           produtoId = data.produtoId;
         }
         if (data.fornecedorId !== undefined) {
-          if (data.fornecedorId !== null) await assegurarFornecedor(tx, data.fornecedorId);
+          if (data.fornecedorId !== null) await assegurarFornecedor(tx, data.fornecedorId, existing.fornecedorId);
           fornecedorId = data.fornecedorId;
         }
         if (veCusto(quem)) {
@@ -635,7 +638,11 @@ export class OsService {
           ...(precoUnitario ? { precoUnitario } : {}),
           ...(data.desconto !== undefined ? { desconto } : {}),
           ...(existing.tipo === 'PECA'
-            ? { origem, fornecidoPeloCliente, produtoId, fornecedorId, custoUnitario }
+            ? {
+                origem, fornecidoPeloCliente, produtoId, fornecedorId, custoUnitario,
+                // N4 (W3-A): custo limpo (saiu de COMPRA_OS ou ficou pendente) leva junto o rastro de quem informou.
+                ...(custoUnitario === null ? { custoInformadoPor: null, custoInformadoEm: null } : {}),
+              }
             : data.fornecidoPeloCliente !== undefined ? { fornecidoPeloCliente } : {}),
           ...(data.observacoes !== undefined ? { observacoes: data.observacoes ?? null } : {}),
           total,
@@ -665,7 +672,7 @@ export class OsService {
       if (existing.tipo !== 'PECA' || existing.origem !== 'COMPRA_OS') {
         throw new BusinessRuleError('Só a peça comprada para a OS tem custo a informar');
       }
-      if (data.fornecedorId) await assegurarFornecedor(tx, data.fornecedorId);
+      if (data.fornecedorId) await assegurarFornecedor(tx, data.fornecedorId, existing.fornecedorId);
       return tx.osItem.update({
         where: { id: itemId },
         data: {
