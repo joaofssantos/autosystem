@@ -129,17 +129,21 @@ export class CategoriasService {
    * marcar outra move a marca. K1 (W2-6) generalizou a de comissões.
    */
   async definirMarca(id: string, chave: string, marcada: boolean, userId: string) {
-    const atual = await this.buscar(id);
-    if (marcada && atual.tipo !== 'DESPESA') throw new BusinessRuleError('Só categoria de despesa pode receber esta marcação');
-    // Uma categoria carrega uma marca só: trocar de uma para outra em silêncio mudaria o DRE sem o dono perceber.
-    if (marcada && atual.chaveSistema && atual.chaveSistema !== chave) {
-      throw new BusinessRuleError(`Esta categoria já está marcada como ${ROTULO_MARCA[atual.chaveSistema] ?? atual.chaveSistema}; desmarque antes`);
-    }
+    await this.buscar(id);
     const c = await this.prisma.$transaction(async (tx) => {
       // J1 (W2-7): duas marcações opostas e simultâneas travavam as linhas em ordens inversas (deadlock 40P01 → 500).
       // O lock consultivo da transação serializa as trocas de marca; a ordem das linhas deixa de importar.
       // K3 (W2-6): a chave inclui o schema do tenant — o lock é por banco, e oficinas diferentes não se esperam.
       await tx.$executeRawUnsafe(`SELECT pg_advisory_xact_lock(hashtext('categoria_sistema:' || current_schema()))`);
+      // L1 (W2-4): a leitura que decide é a de DENTRO do lock — antes dele, marcações simultâneas de chaves diferentes
+      // na mesma categoria passavam todas e o tenant ficava sem a categoria da chave que perdeu.
+      const atual = await tx.categoriaFinanceira.findFirst({ where: { id, deletedAt: null } });
+      if (!atual) throw new NotFoundError('Categoria não encontrada');
+      if (marcada && atual.tipo !== 'DESPESA') throw new BusinessRuleError('Só categoria de despesa pode receber esta marcação');
+      // Uma categoria carrega uma marca só: trocar de uma para outra em silêncio mudaria o DRE sem o dono perceber.
+      if (marcada && atual.chaveSistema && atual.chaveSistema !== chave) {
+        throw new BusinessRuleError(`Esta categoria já está marcada como ${ROTULO_MARCA[atual.chaveSistema] ?? atual.chaveSistema}; desmarque antes`);
+      }
       if (!marcada) {
         if (atual.chaveSistema !== chave) return atual;
         return tx.categoriaFinanceira.update({ where: { id }, data: { chaveSistema: null, updatedBy: userId } });
