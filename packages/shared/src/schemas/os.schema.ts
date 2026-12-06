@@ -1,9 +1,11 @@
 import { z } from 'zod';
 
+import { KM_MAX } from './preventiva.schema.js';
+
 export const CriarOsSchema = z.object({
   clienteId: z.string().uuid(),
   veiculoId: z.string().uuid(),
-  kmEntrada: z.number().int().min(0),
+  kmEntrada: z.number().int().min(0).max(KM_MAX, 'Quilometragem acima do limite (9.999.999)'),
   descricaoCliente: z.string().max(1000).optional(),
   observacoes: z.string().optional(),
   previsaoEntrega: z.string().datetime().optional(),
@@ -47,7 +49,7 @@ export const TransitarStatusSchema = z.object({
     'CANCELADA',
   ]),
   motivo: z.string().optional(),
-  kmSaida: z.number().int().min(0).optional(),
+  kmSaida: z.number().int().min(0).max(KM_MAX, 'Quilometragem acima do limite (9.999.999)').optional(),
 });
 
 export type TransitarStatusInput = z.input<typeof TransitarStatusSchema>;

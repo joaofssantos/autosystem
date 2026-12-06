@@ -103,25 +103,38 @@ export async function gerarPreventivasNaEntrega(
   // Mesmo produto/serviço feito de novo → o anterior foi cumprido (também a peça fornecida pelo cliente).
   const produtoIds = [...new Set(itens.map((i) => i.produtoId).filter((x): x is string => !!x))];
   const servicoIds = [...new Set(itens.map((i) => i.tipoServicoId).filter((x): x is string => !!x))];
-  await tx.preventiva.updateMany({
-    where: {
-      veiculoId: os.veiculoId,
-      deletedAt: null,
-      situacao: { in: [...VIVAS] },
-      ordemServicoId: { not: os.id },
-      OR: [{ produtoId: { in: produtoIds } }, { tipoServicoId: { in: servicoIds } }],
-    },
-    data: { situacao: 'REALIZADA', updatedBy: userId },
-  });
+  const substituidas = {
+    veiculoId: os.veiculoId,
+    deletedAt: null,
+    situacao: { in: [...VIVAS] },
+    ordemServicoId: { not: os.id },
+    OR: [{ produtoId: { in: produtoIds } }, { tipoServicoId: { in: servicoIds } }],
+  } satisfies Prisma.PreventivaWhereInput;
+  // G3: a AGENDADA que foi cumprida realiza também o agendamento ligado (senão ele vira "atrasado").
+  const agendamentoIds = (
+    await tx.preventiva.findMany({ where: { ...substituidas, agendamentoId: { not: null } }, select: { agendamentoId: true } })
+  ).flatMap((x) => (x.agendamentoId ? [x.agendamentoId] : []));
+  if (agendamentoIds.length > 0) {
+    await tx.agendamento.updateMany({
+      where: { id: { in: agendamentoIds }, situacao: 'ABERTO' },
+      data: { situacao: 'REALIZADO', updatedBy: userId },
+    });
+  }
+  await tx.preventiva.updateMany({ where: substituidas, data: { situacao: 'REALIZADA', updatedBy: userId } });
 
   const base = dataSP(entregueEm);
   const novas: Prisma.PreventivaCreateManyInput[] = [];
+  // G1: no máximo uma preventiva por produto/tipo de serviço na OS (vale o primeiro item aprovado).
+  const jaGerado = new Set<string>();
   for (const i of itens) {
     if (i.tipo === 'PECA' && i.fornecidoPeloCliente) continue;
+    const chave = i.produtoId ? `p:${i.produtoId}` : `s:${i.tipoServicoId}`;
     const fonte = i.produto ?? i.tipoServico;
     const meses = fonte?.validadeMeses ?? null;
     const km = fonte?.validadeKm ?? null;
     if (meses === null && km === null) continue;
+    if (jaGerado.has(chave)) continue;
+    jaGerado.add(chave);
     novas.push({
       clienteId: os.clienteId,
       veiculoId: os.veiculoId,
@@ -143,26 +156,41 @@ export class PreventivaService {
 
   async listar(q: ListarPreventivasQuery, agora = new Date()) {
     const hoje = dataSP(agora);
-    const linhas = await this.prisma.preventiva.findMany({
-      where: {
-        deletedAt: null,
-        ...(q.situacao ? { situacao: q.situacao } : {}),
-        ...(q.de || q.ate
-          ? {
-              dataPrevista: {
-                ...(q.de ? { gte: new Date(`${q.de}T00:00:00.000Z`) } : {}),
-                ...(q.ate ? { lte: new Date(`${q.ate}T00:00:00.000Z`) } : {}),
-              },
-            }
-          : {}),
-      },
-      orderBy: [{ dataPrevista: { sort: 'asc', nulls: 'last' } }, { kmPrevisto: 'asc' }, { createdAt: 'asc' }],
-      take: 1000,
-      include: INCLUDE,
-    });
-    let data = linhas.map((l) => dto(l, hoje));
-    if (q.atrasadas !== undefined) data = data.filter((d) => d.atrasada === q.atrasadas);
-    return { data, meta: { total: data.length } };
+    // G4: "atrasada" (data passada ou km do veículo já alcançado) é decidida no SQL, para a paginação e o total valerem.
+    const atrasadasIds = (
+      await this.prisma.$queryRaw<Array<{ id: string }>>`
+        SELECT p.id FROM preventivas p JOIN veiculos v ON v.id = p.veiculo_id
+        WHERE p.deleted_at IS NULL AND p.situacao IN ('PENDENTE', 'LEMBRADA')
+          AND ((p.data_prevista IS NOT NULL AND p.data_prevista < ${hoje}::date)
+            OR (p.km_previsto IS NOT NULL AND v.km >= p.km_previsto))`
+    ).map((r) => r.id);
+    const periodo = q.de || q.ate;
+    const where: Prisma.PreventivaWhereInput = {
+      deletedAt: null,
+      ...(q.situacao ? { situacao: q.situacao } : {}),
+      // O período considera só as preventivas com data; as só-km aparecem sem período ou no filtro "porKm".
+      ...(periodo && !q.porKm
+        ? {
+            dataPrevista: {
+              ...(q.de ? { gte: new Date(`${q.de}T00:00:00.000Z`) } : {}),
+              ...(q.ate ? { lte: new Date(`${q.ate}T00:00:00.000Z`) } : {}),
+            },
+          }
+        : {}),
+      ...(q.porKm ? { kmPrevisto: { not: null } } : {}),
+      ...(q.atrasadas === true ? { id: { in: atrasadasIds } } : q.atrasadas === false ? { id: { notIn: atrasadasIds } } : {}),
+    };
+    const [total, linhas] = await Promise.all([
+      this.prisma.preventiva.count({ where }),
+      this.prisma.preventiva.findMany({
+        where,
+        orderBy: [{ dataPrevista: { sort: 'asc', nulls: 'last' } }, { kmPrevisto: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+        skip: (q.page - 1) * q.pageSize,
+        take: q.pageSize,
+        include: INCLUDE,
+      }),
+    ]);
+    return { data: linhas.map((l) => dto(l, hoje)), meta: { total, page: q.page, pageSize: q.pageSize } };
   }
 
   async daOs(osId: string) {
@@ -195,8 +223,9 @@ export class PreventivaService {
     try {
       await enfileirarLembrete(atual, await configCrm(this.prisma), tenantSchema, quem.id);
     } catch (e) {
-      await this.prisma.preventiva.update({
-        where: { id },
+      // G5: só desfaz se ninguém mexeu na preventiva enquanto a fila falhava.
+      await this.prisma.preventiva.updateMany({
+        where: { id, situacao: 'LEMBRADA' },
         data: { situacao: anterior.situacao, lembreteEnviadoEm: anterior.lembreteEnviadoEm },
       });
       throw e;
@@ -271,7 +300,10 @@ export class PreventivaService {
         await enfileirarLembrete(p, config, tenantSchema);
         enviadas++;
       } catch {
-        await this.prisma.preventiva.update({ where: { id: p.id }, data: { situacao: 'PENDENTE', lembreteEnviadoEm: null } });
+        await this.prisma.preventiva.updateMany({
+          where: { id: p.id, situacao: 'LEMBRADA' },
+          data: { situacao: 'PENDENTE', lembreteEnviadoEm: null },
+        });
       }
     }
     return enviadas;
