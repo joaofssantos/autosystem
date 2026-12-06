@@ -70,6 +70,11 @@ export type OsItemRow = {
   desconto: string | number;
   total: string | number;
   fornecidoPeloCliente: boolean;
+  /** W3-A: só peça. ESTOQUE baixa na entrega; COMPRA_OS e CLIENTE não mexem em estoque. */
+  origem?: 'ESTOQUE' | 'COMPRA_OS' | 'CLIENTE' | null;
+  fornecedor?: { id: string; nome: string } | null;
+  /** W3-A: ausente para quem não tem `custo:ver` (a API remove o campo); nulo = custo da compra pendente. */
+  custoUnitario?: string | number | null;
   observacoes?: string | null;
   aprovado: boolean;
 };
@@ -152,7 +157,7 @@ export async function deletarGrupo(osId: string, grupoId: string) {
 }
 
 export async function adicionarItem(osId: string, body: AdicionarItemInput) {
-  const res = await api.post<ApiMutationResponse<OsItemRow>>(`/api/v1/os/${osId}/itens`, body);
+  const res = await api.post<ApiMutationResponse<OsItemRow> & { avisos?: Array<{ codigo: string; mensagem: string }> }>(`/api/v1/os/${osId}/itens`, body);
   return res.data;
 }
 
@@ -188,7 +193,15 @@ export async function listarTipoServicos() {
   return res.data;
 }
 
-export type ProdutoOption = { id: string; nome: string; codigo?: string | null; precoVenda: string | number; unidade: string };
+export type ProdutoOption = {
+  id: string;
+  nome: string;
+  codigo?: string | null;
+  precoVenda: string | number;
+  /** Ausente para quem não tem `custo:ver`. */
+  precoCompra?: string | number | null;
+  unidade: string;
+};
 export async function listarProdutos() {
   const res = await api.get<ApiListResponse<ProdutoOption>>('/api/v1/estoque/produtos', { params: { page: 1, pageSize: 200 } });
   return res.data;

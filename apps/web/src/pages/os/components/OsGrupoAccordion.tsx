@@ -13,6 +13,7 @@ import {
 } from '@mui/material';
 
 import type { OsDetalhe, OsGrupoRow, OsItemRow } from '../../../services/os.service.js';
+import { useCan } from '../../../lib/permissions.js';
 import { useAlternarAprovacaoItem, useDeletarGrupo, useDeletarItem } from '../../../hooks/useOs.js';
 import { apiErrorMessage } from '../../../lib/errors.js';
 
@@ -26,6 +27,7 @@ function toNumber(v: string | number | null | undefined) {
 }
 
 function ItemRow(props: { osId: string; item: OsItemRow }) {
+  const podeVerCusto = useCan('custo:ver');
   const deletarItem = useDeletarItem();
   const alternar = useAlternarAprovacaoItem();
   const isCliente = props.item.fornecidoPeloCliente;
@@ -45,11 +47,29 @@ function ItemRow(props: { osId: string; item: OsItemRow }) {
             {props.item.descricao}
           </Typography>
           {isCliente ? <Chip size="small" label="Fornecido pelo cliente" variant="outlined" /> : null}
+          {props.item.origem === 'ESTOQUE' ? (
+            <Chip size="small" label="Do estoque" variant="outlined" data-testid="item-origem" />
+          ) : null}
+          {props.item.origem === 'COMPRA_OS' ? (
+            <Chip
+              size="small"
+              color="info"
+              variant="outlined"
+              data-testid="item-origem"
+              label={props.item.fornecedor ? `Comprada para esta OS · ${props.item.fornecedor.nome}` : 'Comprada para esta OS'}
+            />
+          ) : null}
+          {podeVerCusto && props.item.origem === 'COMPRA_OS' && props.item.custoUnitario === null ? (
+            <Chip size="small" color="warning" label="Custo pendente" data-testid="item-custo-pendente" />
+          ) : null}
           <Chip size="small" label={props.item.tipo} variant="outlined" />
           {aprovado ? null : <Chip size="small" color="warning" label="Reprovado" />}
         </Stack>
         <Typography variant="caption" color="text.secondary">
           Qtd {toNumber(props.item.quantidade)} · Unit R$ {toNumber(props.item.precoUnitario).toFixed(2)} · Desc {toNumber(props.item.desconto) * 100}%
+          {podeVerCusto && props.item.origem === 'COMPRA_OS' && props.item.custoUnitario != null
+            ? ` · Custo R$ ${toNumber(props.item.custoUnitario).toFixed(2)}`
+            : ''}
         </Typography>
       </Box>
       <Typography fontWeight={900} sx={{ textDecoration: riscado, color: aprovado ? 'inherit' : 'text.disabled' }}>
@@ -128,9 +148,17 @@ export function OsGrupoAccordion(props: { os: OsDetalhe }) {
   const itens = props.os.itens;
 
   const itensSemGrupo = itens.filter((i) => !i.grupoId);
+  // W3-A: só quem vê custo recebe o campo; nulo = a peça comprada ainda está sem custo (CMV conta 0).
+  const podeVerCusto = useCan('custo:ver');
+  const custoPendente = podeVerCusto ? itens.filter((i) => i.origem === 'COMPRA_OS' && i.custoUnitario === null).length : 0;
 
   return (
     <Stack spacing={2}>
+      {custoPendente > 0 ? (
+        <Alert severity="warning" data-testid="aviso-custo-pendente">
+          Custo da peça comprada pendente em {custoPendente} item(ns): até informar o custo, o CMV conta R$ 0,00 para eles.
+        </Alert>
+      ) : null}
       {itensSemGrupo.length ? (
         <GrupoSection
           osId={props.os.id}
