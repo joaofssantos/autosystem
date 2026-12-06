@@ -5,6 +5,34 @@ import { Link, useParams } from 'react-router-dom';
 import { VeiculoCard } from '../../components/VeiculoCard.js';
 import { formatBRL } from '../../lib/money.js';
 import { useCliente, useClienteHistorico } from '../../hooks/useClientes.js';
+import { useInteracoes } from '../../hooks/useCrm.js';
+import { useCan } from '../../lib/permissions.js';
+
+function HistoricoCobrancas({ clienteId }: { clienteId: string }) {
+  const q = useInteracoes({ clienteId, tipo: 'COBRANCA', page: 1, pageSize: 20 });
+  const itens = q.data?.data ?? [];
+  return (
+    <Card sx={{ borderRadius: 3, mt: 2 }} data-testid="cliente-cobrancas">
+      <CardContent>
+        <Typography variant="subtitle2" fontWeight={900}>
+          Cobranças enviadas
+        </Typography>
+        <Divider sx={{ my: 1.5 }} />
+        <Stack spacing={1}>
+          {itens.map((i) => (
+            <Box key={i.id} sx={{ p: 1, borderRadius: 2, border: (t) => `1px solid ${t.palette.divider}` }} data-testid="cliente-cobranca-item">
+              <Typography variant="caption" color="text.secondary">
+                {new Date(i.createdAt).toLocaleDateString('pt-BR')} · {i.status}
+              </Typography>
+              <Typography variant="body2">{i.mensagem}</Typography>
+            </Box>
+          ))}
+          {itens.length === 0 && !q.isLoading ? <Alert severity="info">Nenhuma cobrança enviada.</Alert> : null}
+        </Stack>
+      </CardContent>
+    </Card>
+  );
+}
 
 export function ClienteDetalhePage() {
   const params = useParams();
@@ -12,6 +40,7 @@ export function ClienteDetalhePage() {
 
   const cliente = useCliente(id);
   const hist = useClienteHistorico(id);
+  const podeVerCrm = useCan('crm:read');
 
   if (!id) return <Alert severity="error">Cliente inválido.</Alert>;
   if (cliente.isLoading) return <Alert severity="info">Carregando...</Alert>;
@@ -105,6 +134,7 @@ export function ClienteDetalhePage() {
               </Stack>
             </CardContent>
           </Card>
+          {podeVerCrm ? <HistoricoCobrancas clienteId={id} /> : null}
         </Box>
       </Stack>
     </Box>

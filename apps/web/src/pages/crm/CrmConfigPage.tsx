@@ -15,6 +15,10 @@ export function CrmConfigPage() {
   const [kmAntecedencia, setKmAntecedencia] = useState(500);
   const [diasAntecedenciaPreventiva, setDiasAntecedenciaPreventiva] = useState(7);
   const [mensagemPreventiva, setMensagemPreventiva] = useState('');
+  const [mensagemCobranca, setMensagemCobranca] = useState('');
+  const [diasEntreCobrancas, setDiasEntreCobrancas] = useState(7);
+  const [cobrancaAutomatica, setCobrancaAutomatica] = useState(false);
+  const [diasAtrasoMinimo, setDiasAtrasoMinimo] = useState(3);
 
   useEffect(() => {
     if (!q.data?.data) return;
@@ -27,6 +31,10 @@ export function CrmConfigPage() {
     setKmAntecedencia(c.kmAntecedencia);
     setDiasAntecedenciaPreventiva(c.diasAntecedenciaPreventiva);
     setMensagemPreventiva(c.mensagemPreventiva);
+    setMensagemCobranca(c.mensagemCobranca);
+    setDiasEntreCobrancas(c.diasEntreCobrancas);
+    setCobrancaAutomatica(c.cobrancaAutomatica);
+    setDiasAtrasoMinimo(c.diasAtrasoMinimo);
   }, [q.data?.data]);
 
   return (
@@ -90,10 +98,42 @@ export function CrmConfigPage() {
               helperText="Use {nome}, {veiculo}, {servico} e {data}."
             />
 
+            <TextField
+              label="Mensagem de cobrança"
+              value={mensagemCobranca}
+              onChange={(e) => setMensagemCobranca(e.target.value)}
+              multiline
+              error={mensagemCobranca.length < 1 || mensagemCobranca.length > 500}
+              inputProps={{ 'data-testid': 'crm-mensagem-cobranca' }}
+              helperText="Use {nome}, {valor}, {vencimento}, {parcelas} e {origem}. De 1 a 500 caracteres."
+            />
+            <TextField
+              label="Dias entre cobranças"
+              type="number"
+              value={diasEntreCobrancas}
+              onChange={(e) => setDiasEntreCobrancas(Number(e.target.value || 7))}
+              inputProps={{ min: 1, max: 90, 'data-testid': 'crm-dias-entre-cobrancas' }}
+              helperText="Intervalo mínimo entre duas cobranças do mesmo cliente (1 a 90)."
+              sx={{ maxWidth: 280 }}
+            />
+            <FormControlLabel
+              control={<Switch checked={cobrancaAutomatica} onChange={(e) => setCobrancaAutomatica(e.target.checked)} inputProps={{ 'data-testid': 'crm-cobranca-automatica' } as never} />}
+              label="Cobrança automática diária de inadimplentes"
+            />
+            <TextField
+              label="Dias de atraso mínimo para cobrar"
+              type="number"
+              value={diasAtrasoMinimo}
+              onChange={(e) => setDiasAtrasoMinimo(Number(e.target.value || 0))}
+              inputProps={{ min: 0, max: 365 }}
+              disabled={!cobrancaAutomatica}
+              sx={{ maxWidth: 280 }}
+            />
+
             <Stack direction="row" justifyContent="flex-end">
               <Button
                 variant="contained"
-                disabled={salvar.isPending}
+                disabled={salvar.isPending || mensagemCobranca.length < 1 || mensagemCobranca.length > 500}
                 onClick={() =>
                   void salvar.mutateAsync({
                     lembreteInatividade,
@@ -104,6 +144,10 @@ export function CrmConfigPage() {
                     kmAntecedencia,
                     diasAntecedenciaPreventiva,
                     mensagemPreventiva,
+                    mensagemCobranca,
+                    diasEntreCobrancas,
+                    cobrancaAutomatica,
+                    diasAtrasoMinimo,
                   })
                 }
               >

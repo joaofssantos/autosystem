@@ -99,6 +99,16 @@ export function useBaixarTitulo() {
   });
 }
 
+export function useEnviarCobranca() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { clienteId: string; forcar?: boolean }) => svc.enviarCobranca(v.clienteId, v.forcar),
+    onSuccess: async () => {
+      await Promise.all([qc.invalidateQueries({ queryKey: keys.inadimplentes }), qc.invalidateQueries({ queryKey: ['crm', 'interacoes'] })]);
+    },
+  });
+}
+
 export function useInadimplentes() {
   return useQuery({ queryKey: keys.inadimplentes, queryFn: svc.listarInadimplentes });
 }

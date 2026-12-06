@@ -72,6 +72,11 @@ export async function baixarTitulo(tituloId: string, body: BaixarTituloInput) {
 }
 
 // ---------- Inadimplência ----------
+export async function enviarCobranca(clienteId: string, forcar = false) {
+  return (
+    await api.post<ApiMutationResponse<{ interacaoId: string; mensagem: string }>>(`${base}/inadimplentes/${clienteId}/cobrar`, forcar ? { forcar: true } : {})
+  ).data;
+}
 export async function listarInadimplentes() {
   return (await api.get<{ data: InadimplenteDTO[] }>(`${base}/inadimplentes`)).data;
 }
