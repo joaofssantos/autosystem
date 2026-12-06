@@ -91,8 +91,14 @@ test('E1: preço gigante no cadastro de produto não quebra a tela', async ({ pa
   await form.getByLabel('Nome').fill(`Peça E1 ${randomInt(0, 1e8)}`);
   await form.getByLabel('Lucro padrão (%)').fill('30');
   await form.getByLabel('Preço compra').fill('1e21');
-  await expect(form.getByText('Valor acima do máximo permitido (R$ 1 trilhão)')).toBeVisible();
+  await expect(form.getByText('O valor precisa ser menor que R$ 1 trilhão')).toBeVisible();
   await expect(form.getByTestId('preco-sugerido')).toHaveCount(0);
+  // m1 (rodada 2): o teto é exclusivo — exatamente R$ 1 trilhão também é recusado.
+  await form.getByLabel('Preço compra').fill('1000000000000');
+  await expect(form.getByText('O valor precisa ser menor que R$ 1 trilhão')).toBeVisible();
+  await expect(form.getByTestId('preco-sugerido')).toHaveCount(0);
+  await form.getByLabel('Preço compra').fill('999999999999.99');
+  await expect(form.getByText('O valor precisa ser menor que R$ 1 trilhão')).toHaveCount(0);
   await form.getByLabel('Preço compra').fill('60');
   await expect(form.getByTestId('preco-sugerido')).toBeVisible();
 });

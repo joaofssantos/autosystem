@@ -12,20 +12,20 @@ import { formatBRL } from '../../../lib/money.js';
 const pct = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
 export const formatPct = (v: number | null) => (v === null ? '—' : `${pct.format(v)}%`);
 
-export const MSG_TETO = 'Valor acima do máximo permitido (R$ 1 trilhão)';
+export const MSG_TETO = 'O valor precisa ser menor que R$ 1 trilhão';
 
-/** E1: valor digitado acima do teto do produto — a tela avisa em vez de calcular (e quebrar). */
+/** E1: valor digitado no teto do produto ou acima (o teto é exclusivo) — a tela avisa em vez de calcular (e quebrar). */
 export function acimaDoTeto(v: unknown): boolean {
   if (v === '' || v === null || v === undefined) return false;
   const n = Number(v);
-  return Number.isFinite(n) ? n > PRECO_PRODUTO_MAXIMO : true;
+  return Number.isFinite(n) ? n >= PRECO_PRODUTO_MAXIMO : true;
 }
 
-/** Campo numérico do formulário → number, ou null se vazio/inválido/acima do teto. */
+/** Campo numérico do formulário → number, ou null se vazio/inválido/no teto ou acima. */
 export function numeroDoCampo(v: unknown): number | null {
   if (v === '' || v === null || v === undefined) return null;
   const n = Number(v);
-  return Number.isFinite(n) && n >= 0 && n <= PRECO_PRODUTO_MAXIMO ? n : null;
+  return Number.isFinite(n) && n >= 0 && n < PRECO_PRODUTO_MAXIMO ? n : null;
 }
 
 /** Margem real e preço sugerido, ao vivo, enquanto se digita custo, lucro e preço. */

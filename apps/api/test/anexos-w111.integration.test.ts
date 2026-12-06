@@ -24,9 +24,25 @@ describe('E1 — teto nos campos de dinheiro do produto', () => {
     expect(r.statusCode).toBe(400);
   });
 
-  it('criar com precoVenda acima do teto → 400; no teto → 200', async () => {
+  it('criar com precoVenda acima do teto → 400; logo abaixo → 200', async () => {
     expect((await api.raw('POST', '/api/v1/estoque/produtos', { ...base(), precoVenda: 1e12 + 1 })).statusCode).toBe(400);
-    expect((await api.raw('POST', '/api/v1/estoque/produtos', { ...base(), precoVenda: 1e12 })).statusCode).toBe(200);
+    expect((await api.raw('POST', '/api/v1/estoque/produtos', { ...base(), precoVenda: 999999999999.99 })).statusCode).toBe(200);
+  });
+
+  it('m1 (rodada 2): teto exclusivo — precoCompra ou precoVenda = 1e12 → 400', async () => {
+    expect((await api.raw('POST', '/api/v1/estoque/produtos', { ...base(), precoVenda: 1e12 })).statusCode).toBe(400);
+    expect((await api.raw('POST', '/api/v1/estoque/produtos', { ...base(), precoCompra: 1e12 })).statusCode).toBe(400);
+    const p = await api.call('/api/v1/estoque/produtos', { ...base(), precoCompra: 10 });
+    expect((await api.raw('PUT', `/api/v1/estoque/produtos/${p.id}`, { precoVenda: 1e12 })).statusCode).toBe(400);
+  });
+
+  it('m2 (rodada 2): custo da movimentação segue o mesmo teto (< 1e12)', async () => {
+    const p = await api.call('/api/v1/estoque/produtos', { ...base(), precoCompra: 10 });
+    const mov = (custo: number) =>
+      api.raw('POST', '/api/v1/estoque/movimentacoes', { produtoId: p.id, tipo: 'ENTRADA', quantidade: 1, custo });
+    expect((await mov(1e21)).statusCode).toBe(400);
+    expect((await mov(1e12)).statusCode).toBe(400);
+    expect((await mov(999999999999.99)).statusCode).toBe(200);
   });
 
   it('atualizar com precoCompra gigante → 400', async () => {

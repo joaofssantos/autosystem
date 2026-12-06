@@ -173,6 +173,36 @@ describe('limites de desconto (W1-8)', () => {
     expect(json(res).error.message).toMatch(/efetivo/);
   });
 
+  it('M1 (rodada 2): trocar para cliente com limite menor confere os descontos já gravados nos itens', async () => {
+    const a = await peca(100, 40);
+    const cliente = await owner.criarCliente({ limiteDescontoPecas: 5 });
+    const v = await venda([{ produtoId: a, quantidade: 1, desconto: 0.2 }]); // sem cliente, sem limite
+    const res = await recep.raw('PUT', `${V}/${v.id}`, { clienteId: cliente.id });
+    expect(res.statusCode, res.payload).toBe(422);
+    expect(json(res).error.message).toMatch(/limite do cliente/);
+    const depois = (await recep.get(`${V}/${v.id}`)).data;
+    expect(depois.cliente).toBeNull();
+    expect(depois.total).toBe('80.00');
+    // Dono segue livre.
+    const vo = await venda([{ produtoId: a, quantidade: 1, desconto: 0.2 }], {}, owner);
+    expect((await owner.raw('PUT', `${V}/${vo.id}`, { clienteId: cliente.id })).statusCode).toBe(200);
+  });
+
+  it('M1 (rodada 2): finalizar repete a checagem — limite do cliente reduzido depois do item → 422', async () => {
+    const a = await peca(100, 40);
+    const pix = await formaPix();
+    const cliente = await owner.criarCliente();
+    const v = await venda([{ produtoId: a, quantidade: 1, desconto: 0.2 }], { clienteId: cliente.id });
+    await owner.call(`/api/v1/clientes/${cliente.id}`, { limiteDescontoPecas: 5 }, 'PUT');
+    const res = await recep.raw('POST', `${V}/${v.id}/finalizar`, { pagamentos: [{ formaPagamentoId: pix.id, valor: 80 }] });
+    expect(res.statusCode, res.payload).toBe(422);
+    expect(json(res).error.message).toMatch(/limite do cliente/);
+    expect(await estoqueDe(a)).toBe(10);
+    expect(await titulosDaVenda(v.id)).toHaveLength(0);
+    // Dono finaliza a mesma venda (livre).
+    expect((await owner.raw('POST', `${V}/${v.id}/finalizar`, { pagamentos: [{ formaPagamentoId: pix.id, valor: 80 }] })).statusCode).toBe(200);
+  });
+
   it('GET de limites mostra o que vale para quem está logado', async () => {
     await owner.call('/api/v1/configuracoes', { limiteDescontoPecas: 12 }, 'PUT');
     const l = (await recep.get('/api/v1/balcao/limites-desconto')).data;
@@ -301,6 +331,26 @@ describe('finalizar', () => {
     expect([r1.statusCode, r2.statusCode].sort()).toEqual([200, 422]);
     expect(await titulosDaVenda(v.id)).toHaveLength(2);
     expect(await estoqueDe(a)).toBe(9);
+  });
+});
+
+describe('M2 (rodada 2): corrida da última unidade', () => {
+  it('duas vendas de 1 un. sobre estoque 1, finalizadas em paralelo → uma 200, outra 422, estoque 0 (5 rodadas)', async () => {
+    const dinheiro = await formaDinheiro();
+    for (let rodada = 0; rodada < 5; rodada += 1) {
+      const a = await peca(10, 5, 1);
+      const v1 = await venda([{ produtoId: a, quantidade: 1 }]);
+      const v2 = await venda([{ produtoId: a, quantidade: 1 }]);
+      const body = { pagamentos: [{ formaPagamentoId: dinheiro.id, valor: 10 }] };
+      const [r1, r2] = await Promise.all([
+        recep.raw('POST', `${V}/${v1.id}/finalizar`, body),
+        recep.raw('POST', `${V}/${v2.id}/finalizar`, body),
+      ]);
+      expect([r1.statusCode, r2.statusCode].sort(), `rodada ${rodada}`).toEqual([200, 422]);
+      const recusada = r1.statusCode === 422 ? r1 : r2;
+      expect(json(recusada).error.message).toMatch(/Estoque insuficiente/);
+      expect(await estoqueDe(a), `rodada ${rodada}`).toBe(0);
+    }
   });
 });
 

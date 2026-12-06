@@ -242,6 +242,8 @@ export class BalcaoService {
         },
       });
       // Trocar o cliente ou o desconto geral revalida os limites (o cliente pode ter limite menor).
+      // M1 (rodada 2): com cliente novo, os descontos já gravados nos itens são conferidos de novo.
+      if (clienteId !== atual.clienteId) await this.assegurarGravados(tx, quem, clienteId, atual);
       await this.revalidarDescontos(tx, id, quem, atual);
       await this.recalcular(tx, id);
     });
@@ -333,6 +335,25 @@ export class BalcaoService {
     }
   }
 
+  /**
+   * Confere cada desconto gravado (itens e geral) contra o limite de peças de quem grava para o cliente
+   * da venda — ao trocar o cliente e, como rede de segurança, no FINALIZAR (M1 da rodada 2). Dono é livre.
+   */
+  private async assegurarGravados(
+    tx: Tx,
+    quem: QuemGrava,
+    clienteId: string | null,
+    v: { desconto: Prisma.Decimal; itens: Array<{ desconto: Prisma.Decimal }> },
+  ) {
+    if (quem.role === 'owner') return;
+    const limite = (await limitesEfetivos(tx, quem, clienteId)).pecas;
+    if (!limite) return;
+    for (const item of v.itens) {
+      if (!item.desconto.isZero()) assegurar(item.desconto, limite, 'em peças');
+    }
+    if (!v.desconto.isZero()) assegurar(v.desconto, limite, 'geral da venda');
+  }
+
   private async recalcular(tx: Tx, id: string) {
     const v = await tx.venda.findUniqueOrThrow({ where: { id }, include: { itens: true } });
     const bruto = v.itens.reduce((s, i) => s.add(i.total), ZERO);
@@ -353,6 +374,7 @@ export class BalcaoService {
       if (!v) throw new NotFoundError('Venda não encontrada');
       if (v.situacao !== 'RASCUNHO') throw new BusinessRuleError('Esta venda já foi finalizada ou cancelada');
       if (v.itens.length === 0 || !v.total.gt(0)) throw new BusinessRuleError('Adicione itens antes de finalizar a venda');
+      await this.assegurarGravados(tx, quem, v.clienteId, v);
 
       const semCliente = !v.clienteId;
       if (semCliente && body.pagamentos.some((p) => p.parcelas > 1)) {
