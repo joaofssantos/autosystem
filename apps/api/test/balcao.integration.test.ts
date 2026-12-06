@@ -367,6 +367,20 @@ describe('DRE / CMV', () => {
   });
 });
 
+describe('DRE / desconto geral', () => {
+  it('vendas brutas − descontos = líquida', async () => {
+    const a = await peca(100, 40);
+    const pix = await formaPix();
+    const antes = await dre();
+    const v = await venda([{ produtoId: a, quantidade: 1 }], { desconto: 0.1 }, owner);
+    await owner.call(`${V}/${v.id}/finalizar`, { pagamentos: [{ formaPagamentoId: pix.id, valor: 90 }] });
+    const depois = await dre();
+    expect(depois.brutoVendas - antes.brutoVendas).toBe(100);
+    expect(depois.descontosConcedidos - antes.descontosConcedidos).toBe(10);
+    expect(depois.receitaLiquida - antes.receitaLiquida).toBe(90);
+  });
+});
+
 describe('listagem, permissões e tenants', () => {
   it('lista por situação/período com totais', async () => {
     const a = await peca(20, 5);

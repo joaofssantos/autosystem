@@ -189,7 +189,8 @@ export class RelatoriosService {
       -- Venda de balcão (W1-11): receita "Vendas" pela data de finalização; cancelada sai.
       receita_vendas AS (
         SELECT
-          COALESCE(SUM(total), 0) AS bruto_vendas,
+          COALESCE(SUM(total_bruto), 0) AS bruto_vendas,
+          COALESCE(SUM(total), 0) AS liquido_vendas,
           COALESCE(SUM(total_bruto - total), 0) AS descontos
         FROM vendas
         WHERE situacao = 'FINALIZADA'
@@ -216,12 +217,12 @@ export class RelatoriosService {
         r.bruto_pecas,
         r.bruto_mao_obra,
         vd.bruto_vendas,
-        (r.receita_liquida + vd.bruto_vendas) AS receita_liquida,
+        (r.receita_liquida + vd.liquido_vendas) AS receita_liquida,
         (r.descontos_concedidos + vd.descontos) AS descontos_concedidos,
         (cp.custo_total + cv.custo_total) AS custo_mercadorias,
-        (r.receita_liquida + vd.bruto_vendas - cp.custo_total - cv.custo_total) AS lucro_bruto,
-        ROUND(((r.receita_liquida + vd.bruto_vendas - cp.custo_total - cv.custo_total)
-          / NULLIF(r.receita_liquida + vd.bruto_vendas, 0)) * 100, 2) AS margem_percent
+        (r.receita_liquida + vd.liquido_vendas - cp.custo_total - cv.custo_total) AS lucro_bruto,
+        ROUND(((r.receita_liquida + vd.liquido_vendas - cp.custo_total - cv.custo_total)
+          / NULLIF(r.receita_liquida + vd.liquido_vendas, 0)) * 100, 2) AS margem_percent
       FROM receita r, receita_vendas vd, custo_pecas cp, custo_vendas cv;
     `;
 
@@ -230,7 +231,7 @@ export class RelatoriosService {
       data: {
         brutoPecas: d.bruto_pecas.toNumber(),
         brutoMaoObra: d.bruto_mao_obra.toNumber(),
-        /** Venda de balcão finalizada no período (já líquida do desconto). */
+        /** Venda de balcão finalizada no período, antes do desconto geral (que entra em descontosConcedidos). */
         brutoVendas: d.bruto_vendas.toNumber(),
         receitaLiquida: d.receita_liquida.toNumber(),
         descontosConcedidos: d.descontos_concedidos.toNumber(),

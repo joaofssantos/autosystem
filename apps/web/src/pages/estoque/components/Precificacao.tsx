@@ -1,16 +1,31 @@
 import { Button, Stack, Typography } from '@mui/material';
 
-import { calcularMargens, calcularPrecoVenda, ERRO_MARGEM_MAXIMA, type MetodoPreco } from '@oficina/shared';
+import {
+  calcularMargens,
+  calcularPrecoVenda,
+  ERRO_MARGEM_MAXIMA,
+  PRECO_PRODUTO_MAXIMO,
+  type MetodoPreco,
+} from '@oficina/shared';
 import { formatBRL } from '../../../lib/money.js';
 
 const pct = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
 export const formatPct = (v: number | null) => (v === null ? '—' : `${pct.format(v)}%`);
 
-/** Campo numérico do formulário → number, ou null se vazio/inválido. */
+export const MSG_TETO = 'Valor acima do máximo permitido (R$ 1 trilhão)';
+
+/** E1: valor digitado acima do teto do produto — a tela avisa em vez de calcular (e quebrar). */
+export function acimaDoTeto(v: unknown): boolean {
+  if (v === '' || v === null || v === undefined) return false;
+  const n = Number(v);
+  return Number.isFinite(n) ? n > PRECO_PRODUTO_MAXIMO : true;
+}
+
+/** Campo numérico do formulário → number, ou null se vazio/inválido/acima do teto. */
 export function numeroDoCampo(v: unknown): number | null {
   if (v === '' || v === null || v === undefined) return null;
   const n = Number(v);
-  return Number.isFinite(n) && n >= 0 ? n : null;
+  return Number.isFinite(n) && n >= 0 && n <= PRECO_PRODUTO_MAXIMO ? n : null;
 }
 
 /** Margem real e preço sugerido, ao vivo, enquanto se digita custo, lucro e preço. */
@@ -26,10 +41,13 @@ export function Precificacao(props: {
   const custo = numeroDoCampo(props.custo) ?? 0;
   const lucro = numeroDoCampo(props.lucro);
   const pv = numeroDoCampo(props.precoVenda);
-  const margens = pv === null ? { margem: null, markup: null } : calcularMargens(custo, pv);
+  const teto = acimaDoTeto(props.custo) || acimaDoTeto(props.precoVenda);
+  const margens = pv === null || teto ? { margem: null, markup: null } : calcularMargens(custo, pv);
   const invalido = lucro !== null && props.metodo === 'MARGEM' && lucro >= 100;
   const sugerido =
-    lucro === null || !props.metodo || invalido || lucro > 1000 ? null : calcularPrecoVenda(custo, lucro, props.metodo);
+    lucro === null || !props.metodo || invalido || teto || lucro > 1000
+      ? null
+      : calcularPrecoVenda(custo, lucro, props.metodo);
 
   return (
     <Stack spacing={0.5} alignItems="flex-start">

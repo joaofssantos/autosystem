@@ -140,7 +140,7 @@ export function ContasReceberPage() {
               <TableRow>
                 <TableCell>Vencimento</TableCell>
                 <TableCell>Cliente</TableCell>
-                <TableCell>OS</TableCell>
+                <TableCell>Origem</TableCell>
                 <TableCell>Parcela</TableCell>
                 <TableCell>Forma</TableCell>
                 <TableCell align="right">Valor</TableCell>
@@ -158,14 +158,22 @@ export function ContasReceberPage() {
                       <MuiLink component={Link} to={`/clientes/${t.clienteId}`} underline="hover">
                         {t.cliente.nome}
                       </MuiLink>
+                    ) : t.vendaId ? (
+                      'Consumidor'
                     ) : (
                       '—'
                     )}
                   </TableCell>
                   <TableCell>
-                    <MuiLink component={Link} to={`/os/${t.ordemServicoId}`} underline="hover">
-                      {t.ordemServico?.numero ?? 'OS'}
-                    </MuiLink>
+                    {t.vendaId ? (
+                      <MuiLink component={Link} to={`/balcao/${t.vendaId}`} underline="hover">
+                        {t.venda?.numero ?? 'Venda'}
+                      </MuiLink>
+                    ) : (
+                      <MuiLink component={Link} to={`/os/${t.ordemServicoId}`} underline="hover">
+                        {t.ordemServico?.numero ?? 'OS'}
+                      </MuiLink>
+                    )}
                   </TableCell>
                   <TableCell>
                     {t.numeroParcela}/{t.totalParcelas}

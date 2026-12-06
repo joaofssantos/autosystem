@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { LucroPadraoSchema } from './precificacao.schema.js';
 
+/** Teto dos campos de dinheiro do produto (E1 da W1-11): acima disso a conta de preço deixa de ser exata. */
+export const PRECO_PRODUTO_MAXIMO = 1e12;
+
 export const ProdutoSchema = z.object({
   codigo: z.string().optional(),
   partNumber: z.string().optional(),
@@ -8,9 +11,9 @@ export const ProdutoSchema = z.object({
   descricao: z.string().optional(),
   categoria: z.enum(['PECA', 'FLUIDO', 'FILTRO', 'FERRAMENTA', 'CONSUMIVEL', 'OUTROS']),
   unidade: z.string().default('UN'),
-  precoCompra: z.number().min(0).default(0),
+  precoCompra: z.number().min(0).max(PRECO_PRODUTO_MAXIMO).default(0),
   // Sem preço no corpo: calculado pelo lucro padrão (se houver); senão 0 na criação.
-  precoVenda: z.number().min(0).optional(),
+  precoVenda: z.number().min(0).max(PRECO_PRODUTO_MAXIMO).optional(),
   lucroPadrao: LucroPadraoSchema,
   estoqueMinimo: z.number().min(0).default(0),
   localizacao: z.string().optional(),
