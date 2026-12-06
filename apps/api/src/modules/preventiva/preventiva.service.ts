@@ -154,42 +154,48 @@ export async function gerarPreventivasNaEntrega(
 export class PreventivaService {
   constructor(private prisma: PrismaClient) {}
 
+  /**
+   * Listagem paginada. Todo filtro, o total e a paginação são decididos no SQL (sem listas de ids em memória).
+   *
+   * Regras:
+   * - `atrasadas`: PENDENTE/LEMBRADA com data prevista passada ou km do veículo já alcançado (true = só elas, false = as demais).
+   * - Período (`de`/`ate`) sem `porKm`: só as preventivas com data prevista dentro do período.
+   * - `porKm` sem período: só as que têm km previsto e NÃO têm data prevista.
+   * - `porKm` com período: (data prevista no período) OU (sem data e com km previsto).
+   */
   async listar(q: ListarPreventivasQuery, agora = new Date()) {
     const hoje = dataSP(agora);
-    // G4: "atrasada" (data passada ou km do veículo já alcançado) é decidida no SQL, para a paginação e o total valerem.
-    const atrasadasIds = (
-      await this.prisma.$queryRaw<Array<{ id: string }>>`
-        SELECT p.id FROM preventivas p JOIN veiculos v ON v.id = p.veiculo_id
-        WHERE p.deleted_at IS NULL AND p.situacao IN ('PENDENTE', 'LEMBRADA')
-          AND ((p.data_prevista IS NOT NULL AND p.data_prevista < ${hoje}::date)
-            OR (p.km_previsto IS NOT NULL AND v.km >= p.km_previsto))`
-    ).map((r) => r.id);
     const periodo = q.de || q.ate;
-    const where: Prisma.PreventivaWhereInput = {
-      deletedAt: null,
-      ...(q.situacao ? { situacao: q.situacao } : {}),
-      // O período considera só as preventivas com data; as só-km aparecem sem período ou no filtro "porKm".
-      ...(periodo && !q.porKm
-        ? {
-            dataPrevista: {
-              ...(q.de ? { gte: new Date(`${q.de}T00:00:00.000Z`) } : {}),
-              ...(q.ate ? { lte: new Date(`${q.ate}T00:00:00.000Z`) } : {}),
-            },
-          }
-        : {}),
-      ...(q.porKm ? { kmPrevisto: { not: null } } : {}),
-      ...(q.atrasadas === true ? { id: { in: atrasadasIds } } : q.atrasadas === false ? { id: { notIn: atrasadasIds } } : {}),
-    };
-    const [total, linhas] = await Promise.all([
-      this.prisma.preventiva.count({ where }),
-      this.prisma.preventiva.findMany({
-        where,
-        orderBy: [{ dataPrevista: { sort: 'asc', nulls: 'last' } }, { kmPrevisto: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
-        skip: (q.page - 1) * q.pageSize,
-        take: q.pageSize,
-        include: INCLUDE,
-      }),
+    const condicoes: Prisma.Sql[] = [Prisma.sql`p.deleted_at IS NULL`];
+    if (q.situacao) condicoes.push(Prisma.sql`p.situacao = ${q.situacao}::"SituacaoPreventiva"`);
+
+    const dataNoPeriodo: Prisma.Sql[] = [Prisma.sql`p.data_prevista IS NOT NULL`];
+    if (q.de) dataNoPeriodo.push(Prisma.sql`p.data_prevista >= ${q.de}::date`);
+    if (q.ate) dataNoPeriodo.push(Prisma.sql`p.data_prevista <= ${q.ate}::date`);
+    const soKm = Prisma.sql`(p.data_prevista IS NULL AND p.km_previsto IS NOT NULL)`;
+    if (periodo && q.porKm) condicoes.push(Prisma.sql`((${Prisma.join(dataNoPeriodo, ' AND ')}) OR ${soKm})`);
+    else if (periodo) condicoes.push(Prisma.sql`(${Prisma.join(dataNoPeriodo, ' AND ')})`);
+    else if (q.porKm) condicoes.push(soKm);
+
+    const atrasada = Prisma.sql`(p.situacao IN ('PENDENTE', 'LEMBRADA')
+      AND ((p.data_prevista IS NOT NULL AND p.data_prevista < ${hoje}::date)
+        OR (p.km_previsto IS NOT NULL AND v.km >= p.km_previsto)))`;
+    if (q.atrasadas === true) condicoes.push(atrasada);
+    else if (q.atrasadas === false) condicoes.push(Prisma.sql`NOT ${atrasada}`);
+
+    const onde = Prisma.join(condicoes, ' AND ');
+    const [[contagem], idsPagina] = await Promise.all([
+      this.prisma.$queryRaw<Array<{ total: bigint }>>`
+        SELECT COUNT(*)::bigint AS total FROM preventivas p JOIN veiculos v ON v.id = p.veiculo_id WHERE ${onde}`,
+      this.prisma.$queryRaw<Array<{ id: string }>>`
+        SELECT p.id FROM preventivas p JOIN veiculos v ON v.id = p.veiculo_id WHERE ${onde}
+        ORDER BY p.data_prevista ASC NULLS LAST, p.km_previsto ASC NULLS LAST, p.created_at ASC, p.id ASC
+        LIMIT ${q.pageSize} OFFSET ${(q.page - 1) * q.pageSize}`,
     ]);
+    const total = Number(contagem?.total ?? 0);
+    const ordem = new Map(idsPagina.map((r, i) => [r.id, i]));
+    const linhas = await this.prisma.preventiva.findMany({ where: { id: { in: idsPagina.map((r) => r.id) } }, include: INCLUDE });
+    linhas.sort((a, b) => ordem.get(a.id)! - ordem.get(b.id)!);
     return { data: linhas.map((l) => dto(l, hoje)), meta: { total, page: q.page, pageSize: q.pageSize } };
   }
 

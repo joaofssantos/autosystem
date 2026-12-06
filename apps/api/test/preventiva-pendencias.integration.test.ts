@@ -155,6 +155,32 @@ describe('G4 — listagem: período, só-km, paginação e atrasadas no SQL', ()
   });
 });
 
+describe('R2/m2 — "porKm" com e sem período', () => {
+  it('sem período: só km sem data; com período: data no período OU (sem data e com km)', async () => {
+    const sData = await criarServico({ validadeMeses: 1 });
+    const sAmbos = await criarServico({ validadeMeses: 1, validadeKm: 5000 });
+    const f = await criarPeca({ validadeKm: 5000 });
+    await (await prisma()).preventiva.updateMany({ data: { deletedAt: new Date() } });
+    const mk = async (dia: string, item: Record<string, unknown>) => {
+      const { osId } = await owner.criarOsVazia();
+      await addItem(osId, item);
+      await entregarEm(osId, dia, 1000);
+      return (await deOs(osId))[0];
+    };
+    const soData = await mk('2026-02-10', itemServico(sData.id)); // prevista 2026-03-10
+    const ambos = await mk('2026-02-10', itemServico(sAmbos.id)); // 2026-03-10 + km
+    const soKm = await mk('2026-02-10', itemPeca(f.id));
+    const fora = await mk('2026-08-10', itemServico(sData.id)); // 2026-09-10
+    const L = async (qs: string) => json<any>(await owner.raw('GET', `/api/v1/preventivas?${qs}`));
+    const ids = (r: any) => r.data.map((d: any) => d.id).sort();
+
+    expect(ids(await L('porKm=true'))).toEqual([soKm.id]);
+    expect(ids(await L('de=2026-03-01&ate=2026-03-31&porKm=true'))).toEqual([soData.id, ambos.id, soKm.id].sort());
+    expect(ids(await L('de=2026-03-01&ate=2026-03-31'))).toEqual([soData.id, ambos.id].sort());
+    expect(ids(await L('de=2026-03-01&ate=2026-03-31&porKm=true')).includes(fora.id)).toBe(false);
+  });
+});
+
 describe('G5 — reversão só se ainda estiver LEMBRADA', () => {
   async function pendente() {
     const s = await criarServico({ validadeMeses: 6 });

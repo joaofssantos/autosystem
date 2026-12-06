@@ -120,6 +120,15 @@ describe('Enviar cobrança manual (D-W16-2/3)', () => {
     expect(await cobrancas()).toHaveLength(2);
   });
 
+  it('cobrança anterior com status ERRO não conta para o antispam', async () => {
+    const x = await inadimplente(manager, T1);
+    expect((await cobrar(manager, x.cliente.id)).statusCode).toBe(200);
+    await (await prisma()).interacaoCrm.updateMany({ where: { clienteId: x.cliente.id, tipo: 'COBRANCA' }, data: { status: 'ERRO', erro: 'falhou' } });
+    expect((await cobrar(manager, x.cliente.id)).statusCode).toBe(200);
+    // agora a última válida (ENVIADO) bloqueia de novo
+    expect((await cobrar(manager, x.cliente.id)).statusCode).toBe(422);
+  });
+
   it('duas cobranças simultâneas → um único envio', async () => {
     const x = await inadimplente(owner, T1);
     const [a, b] = await Promise.all([cobrar(owner, x.cliente.id), cobrar(recep, x.cliente.id)]);

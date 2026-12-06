@@ -33,7 +33,7 @@ export const ListarPreventivasQuerySchema = z.object({
   ate: dia.optional(),
   /** Só as vencidas: PENDENTE/LEMBRADA com data prevista passada ou km previsto já atingido. */
   atrasadas: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
-  /** Só as preventivas com km previsto (as que não têm data entram aqui; o período considera só as com data). */
+  /** Só por km: sem período = km previsto e sem data; com período = (data no período) OU (sem data e com km). */
   porKm: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(1000).default(200),

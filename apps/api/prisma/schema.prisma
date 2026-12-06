@@ -678,6 +678,7 @@ model InteracaoCrm {
 
   cliente   Cliente         @relation(fields: [clienteId], references: [id])
 
+  @@index([clienteId, tipo, createdAt], map: "interacoes_crm_cliente_tipo_created_idx")
   @@map("interacoes_crm")
 }
 

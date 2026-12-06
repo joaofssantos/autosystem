@@ -76,7 +76,8 @@ export class CobrancaService {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`cobranca:${clienteId}`}))`;
       if (!forcar) {
         const ultima = await tx.interacaoCrm.findFirst({
-          where: { clienteId, tipo: 'COBRANCA' },
+          // Cobrança que falhou (ERRO) não conta: pode recobrar sem forçar.
+          where: { clienteId, tipo: 'COBRANCA', status: { not: 'ERRO' } },
           orderBy: { createdAt: 'desc' },
           select: { createdAt: true },
         });
