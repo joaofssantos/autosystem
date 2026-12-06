@@ -2,6 +2,23 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 
 import { gerarPresignedUrl } from '../../lib/r2.js';
 
+/** Campos de chave/token da Configuracao: só quem tem `config:segredos` (dono) os vê em claro (D-W29-2). */
+export const CAMPOS_SEGREDOS = ['whatsappApiKey', 'placaApiKey'] as const;
+
+/** `"••••1234"` (últimos 4) ou `null` se vazio; valor curto demais não revela nada. */
+export function mascararSegredo(valor: string | null | undefined): string | null {
+  if (!valor) return null;
+  return valor.length > 4 ? `••••${valor.slice(-4)}` : '••••';
+}
+
+export function mascararSegredos<T extends Record<string, unknown>>(config: T): T {
+  const saida: Record<string, unknown> = { ...config };
+  for (const campo of CAMPOS_SEGREDOS) {
+    if (campo in saida) saida[campo] = mascararSegredo(saida[campo] as string | null | undefined);
+  }
+  return saida as T;
+}
+
 export class ConfiguracaoService {
   constructor(private prisma: PrismaClient) {}
 
