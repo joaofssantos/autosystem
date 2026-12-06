@@ -13,6 +13,8 @@ export function CrmConfigPage() {
   const [mensagemAniversario, setMensagemAniversario] = useState('Feliz aniversário, {nome}!');
   const [lembreteRevisao, setLembreteRevisao] = useState(true);
   const [kmAntecedencia, setKmAntecedencia] = useState(500);
+  const [diasAntecedenciaPreventiva, setDiasAntecedenciaPreventiva] = useState(7);
+  const [mensagemPreventiva, setMensagemPreventiva] = useState('');
 
   useEffect(() => {
     if (!q.data?.data) return;
@@ -23,6 +25,8 @@ export function CrmConfigPage() {
     setMensagemAniversario(c.mensagemAniversario);
     setLembreteRevisao(c.lembreteRevisao);
     setKmAntecedencia(c.kmAntecedencia);
+    setDiasAntecedenciaPreventiva(c.diasAntecedenciaPreventiva);
+    setMensagemPreventiva(c.mensagemPreventiva);
   }, [q.data?.data]);
 
   return (
@@ -70,6 +74,21 @@ export function CrmConfigPage() {
               onChange={(e) => setKmAntecedencia(Number(e.target.value || 500))}
               sx={{ maxWidth: 240 }}
             />
+            <TextField
+              label="Dias de antecedência da preventiva"
+              type="number"
+              value={diasAntecedenciaPreventiva}
+              onChange={(e) => setDiasAntecedenciaPreventiva(Number(e.target.value || 7))}
+              inputProps={{ 'data-testid': 'crm-dias-preventiva' }}
+              sx={{ maxWidth: 240 }}
+            />
+            <TextField
+              label="Mensagem de preventiva"
+              value={mensagemPreventiva}
+              onChange={(e) => setMensagemPreventiva(e.target.value)}
+              multiline
+              helperText="Use {nome}, {veiculo}, {servico} e {data}."
+            />
 
             <Stack direction="row" justifyContent="flex-end">
               <Button
@@ -83,6 +102,8 @@ export function CrmConfigPage() {
                     mensagemAniversario,
                     lembreteRevisao,
                     kmAntecedencia,
+                    diasAntecedenciaPreventiva,
+                    mensagemPreventiva,
                   })
                 }
               >

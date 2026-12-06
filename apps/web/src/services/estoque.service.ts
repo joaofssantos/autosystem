@@ -30,6 +30,8 @@ export type ProdutoRow = {
   estoque: string | number;
   estoqueMinimo: string | number;
   localizacao?: string | null;
+  validadeMeses?: number | null;
+  validadeKm?: number | null;
   ativo: boolean;
   createdAt: string;
   updatedAt: string;

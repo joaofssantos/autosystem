@@ -3,17 +3,19 @@ import { Queue } from 'bullmq';
 
 import { redis } from '../lib/redis.js';
 import { registrarRodadaGlobal, type RodadaGlobalJobData } from './agendamento.js';
+import { PreventivaService } from '../modules/preventiva/preventiva.service.js';
 import { whatsappQueue } from './whatsapp.job.js';
 
 export const crmLembretesQueue = new Queue<RodadaGlobalJobData>('crm-lembretes', { connection: redis });
 
 /** Lembretes de CRM de UM tenant (cliente Prisma do próprio tenant). */
-export async function verificarLembretesCrm(prisma: PrismaClient, tenantSchema: string) {
+/** `agora` é injetável: os testes controlam o "hoje" sem depender do relógio. */
+export async function verificarLembretesCrm(prisma: PrismaClient, tenantSchema: string, agora: Date = new Date()) {
   const config =
     (await prisma.configuracaoCrm.findFirst()) ??
     (await prisma.configuracaoCrm.create({ data: {} }));
 
-  const hoje = new Date();
+  const hoje = agora;
 
   // 1) Aniversariantes (opcional; depende de Cliente.dataNascimento)
   if (config.lembreteAniversario) {
@@ -43,7 +45,7 @@ export async function verificarLembretesCrm(prisma: PrismaClient, tenantSchema: 
   // 2) Inatividade (simplificado: último OS > diasInatividade)
   if (config.lembreteInatividade) {
     const dias = config.diasInatividade;
-    const cut = new Date(Date.now() - dias * 864e5).toISOString();
+    const cut = new Date(agora.getTime() - dias * 864e5).toISOString();
     const inativos = await prisma.$queryRaw<Array<{ id: string; nome: string; whatsapp: string | null }>>`
       WITH ultima_os AS (
         SELECT o.cliente_id, MAX(o.created_at) AS ultima
@@ -70,8 +72,9 @@ export async function verificarLembretesCrm(prisma: PrismaClient, tenantSchema: 
     }
   }
 
-  // 3) Revisão por KM (placeholder: depende de regras de revisão/veículo)
-  // Implementação completa será refinada conforme módulo de pesquisa + regras de revisão.
+  // 3) Preventivas por validade (W1-10): data prevista − N dias ≤ hoje (SP) ou km previsto − antecedência ≤ km.
+  //    Marca LEMBRADA na hora de enfileirar: rodar o job de novo no mesmo dia não reenvia.
+  await new PreventivaService(prisma).lembrarVencidas(tenantSchema, agora);
 }
 
 // Diário às 09:00, em todos os tenants.

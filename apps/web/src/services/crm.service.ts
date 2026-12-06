@@ -75,6 +75,8 @@ export type ConfiguracaoCrm = {
   mensagemAniversario: string;
   lembreteRevisao: boolean;
   kmAntecedencia: number;
+  diasAntecedenciaPreventiva: number;
+  mensagemPreventiva: string;
   updatedAt: string;
 };
 

@@ -31,6 +31,10 @@ export const PERMISSIONS = {
   'agenda:read': ['owner', 'manager', 'receptionist', 'mechanic'],
   'agenda:write': ['owner', 'manager', 'receptionist'],
 
+  // Preventiva por validade (W1-10): ler → todos menos customer; agir → recepção em diante
+  'preventiva:read': ['owner', 'manager', 'receptionist', 'mechanic'],
+  'preventiva:write': ['owner', 'manager', 'receptionist'],
+
   // Pátio
   'patio:read': ['owner', 'manager', 'receptionist', 'mechanic'],
   'patio:write': ['owner', 'manager', 'receptionist'],

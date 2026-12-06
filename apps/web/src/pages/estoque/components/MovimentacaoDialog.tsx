@@ -12,13 +12,11 @@ import {
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
 
-import { MovimentacaoSchema, PRECO_PRODUTO_MAXIMO, type MovimentacaoInput } from '@oficina/shared';
-import { MSG_TETO } from './Precificacao.js';
+import { MovimentacaoSchema, type MovimentacaoInput } from '@oficina/shared';
 import { useProdutos, useRegistrarMovimentacao } from '../../../hooks/useEstoque.js';
 
 const FormSchema = MovimentacaoSchema.extend({
   quantidade: z.coerce.number().positive(),
-  custo: z.coerce.number().min(0).lt(PRECO_PRODUTO_MAXIMO, MSG_TETO).optional(),
 });
 
 type FormValues = z.input<typeof FormSchema>;

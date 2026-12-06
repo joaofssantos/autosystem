@@ -12,3 +12,4 @@ export * from './desconto.schema.js';
 export * from './agenda.schema.js';
 export * from './precificacao.schema.js';
 export * from './balcao.schema.js';
+export * from './preventiva.schema.js';

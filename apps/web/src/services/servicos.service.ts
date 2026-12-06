@@ -20,6 +20,8 @@ export type TipoServicoRow = {
   nome: string;
   categoria: TipoServicoInput['categoria'];
   descricao?: string | null;
+  validadeMeses?: number | null;
+  validadeKm?: number | null;
   ativo: boolean;
   createdAt: string;
   updatedAt: string;

@@ -8,7 +8,7 @@ import { NotificacaoService, buscarUsuariosPorRoles } from '../notificacoes/noti
 import { valorAtrasadoCliente } from '../financeiro/financeiro.service.js';
 import { brl } from '../financeiro/financeiro.money.js';
 import { contarPagamentosAtivos, travarOs } from './os.lock.js';
-import {
+import { gerarPreventivasNaEntrega } from '../preventiva/preventiva.service.js';import {
   assegurarDescontoGeral,
   assegurarDescontoItem,
   comTetoEfetivo,
@@ -766,12 +766,16 @@ export class OsService {
           await this.gerarComissoes(tx, os.id);
         }
 
+        // 5) Preventivas por validade (W1-10): nascem na mesma transação da entrega.
+        const entregueEm = new Date();
+        await gerarPreventivasNaEntrega(tx, os, entregueEm, data.kmSaida as number, userId);
+
         return tx.ordemServico.update({
           where: { id: osId },
           data: {
             status: 'ENTREGUE',
             kmSaida: data.kmSaida,
-            entregueEm: new Date(),
+            entregueEm,
             updatedBy: userId,
           },
         });

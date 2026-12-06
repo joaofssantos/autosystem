@@ -15,6 +15,8 @@ import {
 import { DataGrid, type GridColDef } from '@mui/x-data-grid';
 import { useMemo, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
+
+import { ValidadeCampos, ValidadeKmForm, ValidadeMesesForm } from '../../../components/ValidadeCampos.js';
 import { z } from 'zod';
 
 import { TipoServicoSchema, type TipoServicoInput } from '@oficina/shared';
@@ -23,7 +25,7 @@ import type { TipoServicoRow } from '../../../services/servicos.service.js';
 import { CategoriaServicoChip } from './CategoriaServicoChip.js';
 import { TemparioInlineTable } from './TemparioInlineTable.js';
 
-const FormSchema = TipoServicoSchema;
+const FormSchema = TipoServicoSchema.extend({ validadeMeses: ValidadeMesesForm, validadeKm: ValidadeKmForm });
 type FormValues = z.input<typeof FormSchema>;
 
 function EmptyOverlay() {
@@ -61,12 +63,12 @@ export function ServicoDataGrid() {
 
   const createForm = useForm<FormValues>({
     resolver: zodResolver(FormSchema),
-    defaultValues: { nome: '', categoria: 'OUTROS', descricao: '' },
+    defaultValues: { nome: '', categoria: 'OUTROS', descricao: '', validadeMeses: null, validadeKm: null },
   });
 
   const editForm = useForm<FormValues>({
     resolver: zodResolver(FormSchema),
-    defaultValues: { nome: '', categoria: 'OUTROS', descricao: '' },
+    defaultValues: { nome: '', categoria: 'OUTROS', descricao: '', validadeMeses: null, validadeKm: null },
   });
 
   const cols = useMemo<GridColDef<TipoServicoRow>[]>(
@@ -113,6 +115,8 @@ export function ServicoDataGrid() {
                   nome: String(p.row.nome ?? ''),
                   categoria: p.row.categoria as TipoServicoInput['categoria'],
                   descricao: p.row.descricao ?? undefined,
+                  validadeMeses: p.row.validadeMeses ?? null,
+                  validadeKm: p.row.validadeKm ?? null,
                 });
               }}
             >
@@ -140,7 +144,7 @@ export function ServicoDataGrid() {
 
   const submitCreate = createForm.handleSubmit(async (values) => {
     await criar.mutateAsync(values as TipoServicoInput);
-    createForm.reset({ nome: '', categoria: 'OUTROS', descricao: '' });
+    createForm.reset({ nome: '', categoria: 'OUTROS', descricao: '', validadeMeses: null, validadeKm: null });
     setCreateOpen(false);
   });
 
@@ -241,6 +245,7 @@ export function ServicoDataGrid() {
               )}
             />
             <Controller control={createForm.control} name="descricao" render={({ field }) => <TextField {...field} label="Descrição" />} />
+            <ValidadeCampos control={createForm.control} />
           </Stack>
         </DialogContent>
         <DialogActions>
@@ -279,6 +284,7 @@ export function ServicoDataGrid() {
               )}
             />
             <Controller control={editForm.control} name="descricao" render={({ field }) => <TextField {...field} label="Descrição" />} />
+            <ValidadeCampos control={editForm.control} />
           </Stack>
         </DialogContent>
         <DialogActions>

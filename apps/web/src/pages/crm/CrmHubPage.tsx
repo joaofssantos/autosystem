@@ -10,6 +10,7 @@ export function CrmHubPage() {
   const q = useSegmentos();
 
   const canFinanceiro = useCan('financeiro:read');
+  const canPreventivas = useCan('preventiva:read');
   const seg = q.data?.data ?? { ativos: 0, emRisco: 0, inativos: 0, vip: 0 };
 
   return (
@@ -18,6 +19,11 @@ export function CrmHubPage() {
         <Typography variant="h5" fontWeight={900} sx={{ flex: 1 }}>
           CRM
         </Typography>
+        {canPreventivas ? (
+          <Button component={Link} to="/crm/preventivas" variant="outlined" sx={{ mr: 1 }} data-testid="crm-preventivas-link">
+            Próximas preventivas
+          </Button>
+        ) : null}
         {canFinanceiro ? (
           <Button component={Link} to="/crm/inadimplentes" variant="outlined" data-testid="crm-inadimplentes-link">
             Inadimplentes

@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { ValidadeKmSchema, ValidadeMesesSchema } from './preventiva.schema.js';
+
 export const TipoServicoSchema = z.object({
   nome: z.string().min(2).max(150),
   categoria: z.enum([
@@ -15,6 +17,9 @@ export const TipoServicoSchema = z.object({
     'OUTROS',
   ]),
   descricao: z.string().optional(),
+  // W1-10: validade para gerar a preventiva (nulo = sem preventiva).
+  validadeMeses: ValidadeMesesSchema,
+  validadeKm: ValidadeKmSchema,
 });
 
 export type TipoServicoInput = z.input<typeof TipoServicoSchema>;

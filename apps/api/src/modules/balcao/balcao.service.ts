@@ -338,6 +338,9 @@ export class BalcaoService {
   /**
    * Confere cada desconto gravado (itens e geral) contra o limite de peças de quem grava para o cliente
    * da venda — ao trocar o cliente e, como rede de segurança, no FINALIZAR (M1 da rodada 2). Dono é livre.
+   *
+   * Regra aceita (F2, W1-11): quem tem limite próprio não finaliza nem vincula cliente a uma venda cujo
+   * desconto o dono gravou acima do limite dele (422); nesse caso só o dono finaliza.
    */
   private async assegurarGravados(
     tx: Tx,

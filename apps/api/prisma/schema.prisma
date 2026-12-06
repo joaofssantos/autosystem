@@ -44,6 +44,7 @@ model Cliente {
   interacoesCrm InteracaoCrm[]
   titulosReceber TituloReceber[]
   agendamentos   Agendamento[]
+  preventivas    Preventiva[]
   vendas         Venda[]
 
   @@map("clientes")
@@ -76,6 +77,7 @@ model Veiculo {
   cliente       Cliente        @relation(fields: [clienteId], references: [id])
   ordensServico OrdemServico[]
   agendamentos  Agendamento[]
+  preventivas   Preventiva[]
 
   @@map("veiculos")
 }
@@ -210,6 +212,9 @@ model Produto {
   estoque       Decimal          @default(0)
   estoqueMinimo Decimal          @default(0) @map("estoque_minimo")
   localizacao   String?
+  // W1-10: validade para a preventiva (nulo = sem preventiva).
+  validadeMeses Int?             @map("validade_meses")
+  validadeKm    Int?             @map("validade_km")
   ativo         Boolean          @default(true)
   createdAt     DateTime         @default(now()) @map("created_at")
   updatedAt     DateTime         @updatedAt @map("updated_at")
@@ -217,6 +222,7 @@ model Produto {
   updatedBy     String?          @map("updated_by")
   deletedAt     DateTime?        @map("deleted_at")
 
+  preventivas   Preventiva[]
   movimentacoes MovimentacaoEstoque[]
   fornecedores  ProdutoFornecedor[]
   osItems       OsItem[]
@@ -328,11 +334,15 @@ model TipoServico {
   nome      String            @unique
   categoria CategoriaServico
   descricao String?
+  // W1-10: validade para a preventiva (nulo = sem preventiva).
+  validadeMeses Int?          @map("validade_meses")
+  validadeKm    Int?          @map("validade_km")
   ativo     Boolean           @default(true)
   createdAt DateTime          @default(now()) @map("created_at")
   updatedAt DateTime          @updatedAt @map("updated_at")
   deletedAt DateTime?         @map("deleted_at")
 
+  preventivas Preventiva[]
   tempario  Tempario[]
   osItems   OsItem[]
 
@@ -416,6 +426,7 @@ model OrdemServico {
   pagamentos   PagamentoOs[]
   titulosReceber TituloReceber[]
   agendamentos     Agendamento[]
+  preventivas      Preventiva[]
 
   @@map("ordens_servico")
 }
@@ -474,6 +485,7 @@ model OsItem {
   tipoServico   TipoServico? @relation(fields: [tipoServicoId], references: [id])
   funcionario   Funcionario? @relation(fields: [funcionarioId], references: [id])
   comissoes     Comissao[]
+  preventiva    Preventiva?
 
   @@map("os_itens")
 }
@@ -675,6 +687,7 @@ enum TipoInteracao {
   OS_ENTREGUE
   ANIVERSARIO
   MANUAL
+  PREVENTIVA
 }
 
 enum StatusInteracao {
@@ -692,6 +705,9 @@ model ConfiguracaoCrm {
   mensagemAniversario String   @default("Feliz aniversário, {nome}!") @map("mensagem_aniversario")
   lembreteRevisao     Boolean  @default(true) @map("lembrete_revisao")
   kmAntecedencia      Int      @default(500) @map("km_antecedencia")
+  // W1-10: lembrete de preventiva por validade.
+  diasAntecedenciaPreventiva Int @default(7) @map("dias_antecedencia_preventiva")
+  mensagemPreventiva  String   @default("Olá {nome}! A manutenção preventiva ({servico}) do seu {veiculo} está prevista para {data}. Quer agendar?") @map("mensagem_preventiva")
   updatedAt           DateTime @updatedAt @map("updated_at")
 
   @@map("configuracoes_crm")
@@ -1133,6 +1149,7 @@ model Agendamento {
   cliente      Cliente       @relation(fields: [clienteId], references: [id])
   veiculo      Veiculo?      @relation(fields: [veiculoId], references: [id])
   ordemServico OrdemServico? @relation(fields: [ordemServicoId], references: [id])
+  preventivas  Preventiva[]
 
   @@index([inicio])
   @@index([situacao, inicio])
@@ -1204,4 +1221,51 @@ model VendaItem {
 
   @@index([vendaId])
   @@map("venda_itens")
+}
+
+// ============================================
+// PREVENTIVA POR VALIDADE (W1-10, j-20261206-lv)
+// ============================================
+
+enum SituacaoPreventiva {
+  PENDENTE
+  LEMBRADA
+  AGENDADA
+  REALIZADA
+  CANCELADA
+}
+
+model Preventiva {
+  id             String             @id @default(uuid())
+  clienteId      String             @map("cliente_id")
+  veiculoId      String             @map("veiculo_id")
+  ordemServicoId String             @map("ordem_servico_id")
+  osItemId       String             @unique @map("os_item_id")
+  // Copiados do item de origem: chave da substituição (mesmo veículo + mesmo produto/serviço).
+  produtoId      String?            @map("produto_id")
+  tipoServicoId  String?            @map("tipo_servico_id")
+  descricao      String
+  dataPrevista   DateTime?          @map("data_prevista") @db.Date
+  kmPrevisto     Int?               @map("km_previsto")
+  situacao       SituacaoPreventiva @default(PENDENTE)
+  lembreteEnviadoEm DateTime?       @map("lembrete_enviado_em")
+  agendamentoId  String?            @map("agendamento_id")
+  createdAt      DateTime           @default(now()) @map("created_at")
+  updatedAt      DateTime           @updatedAt @map("updated_at")
+  createdBy      String?            @map("created_by")
+  updatedBy      String?            @map("updated_by")
+  deletedAt      DateTime?          @map("deleted_at")
+
+  cliente      Cliente       @relation(fields: [clienteId], references: [id])
+  veiculo      Veiculo       @relation(fields: [veiculoId], references: [id])
+  ordemServico OrdemServico  @relation(fields: [ordemServicoId], references: [id])
+  osItem       OsItem        @relation(fields: [osItemId], references: [id])
+  produto      Produto?      @relation(fields: [produtoId], references: [id])
+  tipoServico  TipoServico?  @relation(fields: [tipoServicoId], references: [id])
+  agendamento  Agendamento?  @relation(fields: [agendamentoId], references: [id])
+
+  @@index([situacao, dataPrevista])
+  @@index([veiculoId, situacao])
+  @@index([ordemServicoId])
+  @@map("preventivas")
 }

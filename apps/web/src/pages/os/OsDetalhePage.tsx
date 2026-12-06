@@ -15,6 +15,7 @@ import { OsResumoFinanceiro } from './components/OsResumoFinanceiro.js';
 import { AdicionarItemDialog } from './components/AdicionarItemDialog.js';
 import { DadosTecnicosCard } from '../pesquisa/components/DadosTecnicosCard.js';
 import { OsPagamentosTab } from './components/OsPagamentosTab.js';
+import { OsPreventivas } from './components/OsPreventivas.js';
 import { useCan } from '../../lib/permissions.js';
 
 export function OsDetalhePage() {
@@ -108,6 +109,8 @@ export function OsDetalhePage() {
           </Box>
         </Stack>
       )}
+
+      {os.status === 'ENTREGUE' ? <OsPreventivas osId={os.id} /> : null}
 
       <AdicionarItemDialog open={addItemOpen} onClose={() => setAddItemOpen(false)} os={os} />
 

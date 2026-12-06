@@ -61,6 +61,8 @@ export class ServicosService {
         nome: data.nome,
         categoria: data.categoria,
         descricao: data.descricao ?? null,
+        validadeMeses: data.validadeMeses ?? null,
+        validadeKm: data.validadeKm ?? null,
         ativo: true,
         // schema atual não possui createdBy/updatedBy para TipoServico
       },
@@ -84,6 +86,8 @@ export class ServicosService {
         ...(typeof data.nome === 'string' ? { nome: data.nome } : {}),
         ...(data.categoria ? { categoria: data.categoria } : {}),
         ...(data.descricao !== undefined ? { descricao: data.descricao ?? null } : {}),
+        ...(data.validadeMeses !== undefined ? { validadeMeses: data.validadeMeses } : {}),
+        ...(data.validadeKm !== undefined ? { validadeKm: data.validadeKm } : {}),
       },
     });
 
