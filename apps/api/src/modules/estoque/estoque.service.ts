@@ -196,7 +196,8 @@ export class EstoqueService {
     return { data: data.filter((p) => p.estoque.lte(p.estoqueMinimo)) };
   }
 
-  async registrarMovimentacao(data: RegistrarMovimentacaoBody, userId: string) {
+  /** `vinculo.vendaId`: saída/estorno de venda de balcão (só uso interno; a rota não aceita). */
+  async registrarMovimentacao(data: RegistrarMovimentacaoBody, userId: string, vinculo?: { vendaId: string }) {
     const produto = await this.prisma.produto.findFirst({
       where: { id: data.produtoId, deletedAt: null },
     });
@@ -223,6 +224,7 @@ export class EstoqueService {
           motivo: data.motivo,
           osId: data.osId,
           pedidoId: data.pedidoId,
+          vendaId: vinculo?.vendaId,
           userId,
         },
       });
