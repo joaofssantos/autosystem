@@ -99,7 +99,7 @@ async function travarTitulosDoLancamento(tx: Tx, lancamentoId: string) {
 
 // ---------- Validações de referência ----------
 
-async function categoriaDeDespesa(db: DbClient, id: string) {
+export async function categoriaDeDespesa(db: DbClient, id: string) {
   const c = await db.categoriaFinanceira.findFirst({ where: { id, deletedAt: null } });
   if (!c || !c.ativa) throw new BusinessRuleError('Categoria inexistente ou inativa');
   if (c.tipo !== 'DESPESA') throw new BusinessRuleError('Escolha uma categoria de despesa');

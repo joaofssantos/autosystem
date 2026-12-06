@@ -131,6 +131,7 @@ model Fornecedor {
   produtos ProdutoFornecedor[]
   pedidos  PedidoCompra[]
   despesas DespesaLancamento[]
+  importacoesNfe ImportacaoNfe[]
 
   @@map("fornecedores")
 }
@@ -212,6 +213,8 @@ model Produto {
   estoque       Decimal          @default(0)
   estoqueMinimo Decimal          @default(0) @map("estoque_minimo")
   localizacao   String?
+  // W2-4: NCM vindo da NF-e de compra (informativo).
+  ncm           String?
   // W1-10: validade para a preventiva (nulo = sem preventiva).
   validadeMeses Int?             @map("validade_meses")
   validadeKm    Int?             @map("validade_km")
@@ -257,8 +260,12 @@ model MovimentacaoEstoque {
 
   produto    Produto         @relation(fields: [produtoId], references: [id])
   venda      Venda?          @relation(fields: [vendaId], references: [id], onDelete: Restrict)
+  // W2-4: entrada gerada pela importação da NF-e de compra.
+  importacaoNfeId String?    @map("importacao_nfe_id")
+  importacaoNfe   ImportacaoNfe? @relation(fields: [importacaoNfeId], references: [id], onDelete: Restrict)
 
   @@index([vendaId])
+  @@index([importacaoNfeId])
 
   @@map("movimentacoes_estoque")
 }
@@ -1123,16 +1130,20 @@ model TituloPagar {
   createdAt        DateTime       @default(now()) @map("created_at")
   updatedAt        DateTime       @updatedAt @map("updated_at")
   updatedBy        String?        @map("updated_by")
+  // W2-4: título gerado pela importação da NF-e de compra.
+  importacaoNfeId  String?        @map("importacao_nfe_id")
 
   lancamento     DespesaLancamento   @relation(fields: [lancamentoId], references: [id])
   categoria      CategoriaFinanceira @relation(fields: [categoriaId], references: [id])
   conta          ContaFinanceira?    @relation(fields: [contaId], references: [id])
   formaPagamento FormaPagamento?     @relation(fields: [formaPagamentoId], references: [id])
+  importacaoNfe  ImportacaoNfe?      @relation(fields: [importacaoNfeId], references: [id], onDelete: Restrict)
   baixas         BaixaPagar[]
 
   @@unique([lancamentoId, numeroParcela])
   @@index([situacao, vencimento])
   @@index([categoriaId])
+  @@index([importacaoNfeId])
   @@map("titulos_pagar")
 }
 
@@ -1304,4 +1315,27 @@ model Preventiva {
   @@index([veiculoId, situacao])
   @@index([ordemServicoId])
   @@map("preventivas")
+}
+
+// W2-4: importação do XML da NF-e de compra. Uma nota só entra uma vez por tenant (chave única).
+model ImportacaoNfe {
+  id             String   @id @default(uuid())
+  chave          String   @unique @db.VarChar(44)
+  numero         String
+  serie          String
+  emissao        DateTime @db.Date
+  fornecedorId   String   @map("fornecedor_id")
+  fornecedorNome String   @map("fornecedor_nome")
+  valorNf        Decimal  @map("valor_nf")
+  parametros     Json
+  xml            String
+  userId         String   @map("user_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  fornecedor    Fornecedor            @relation(fields: [fornecedorId], references: [id])
+  movimentacoes MovimentacaoEstoque[]
+  titulos       TituloPagar[]
+
+  @@index([createdAt])
+  @@map("importacoes_nfe")
 }
