@@ -77,6 +77,17 @@ app.setErrorHandler((err, req, reply) => {
     });
   }
 
+  // M1 (W3-A): rate limit estourado é 429 com Retry-After (o @fastify/rate-limit lança erro com statusCode 429).
+  if ((err as { statusCode?: number }).statusCode === 429) {
+    const ttlMs = Number((err as { ttl?: number }).ttl);
+    if (!reply.hasHeader('retry-after')) {
+      reply.header('retry-after', Number.isFinite(ttlMs) && ttlMs > 0 ? Math.ceil(ttlMs / 1000) : 60);
+    }
+    return reply.status(429).send({
+      error: { code: 'TOO_MANY_REQUESTS', message: 'Muitas requisições em pouco tempo. Aguarde alguns segundos e tente novamente.' },
+    });
+  }
+
   // I1 (W2-9): outros erros 4xx do Fastify (413 corpo grande, 415 media type...) respondem com o próprio status.
   const statusFastify = (err as { statusCode?: number }).statusCode;
   if (codigoFastify.startsWith('FST_ERR_') && statusFastify && statusFastify >= 400 && statusFastify < 500) {

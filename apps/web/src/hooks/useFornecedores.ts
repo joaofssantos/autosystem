@@ -8,7 +8,7 @@ const keys = {
   item: (id: string) => ['fornecedores', 'item', id] as const,
 };
 
-export function useFornecedores(params: { page: number; pageSize: number; search?: string }) {
+export function useFornecedores(params: { page: number; pageSize: number; search?: string; ativo?: boolean }) {
   return useQuery({ queryKey: keys.list(params), queryFn: () => fornecedoresApi.listar(params) });
 }
 

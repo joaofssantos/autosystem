@@ -9,6 +9,15 @@ export function formatBRL(value: string | number | null | undefined): string {
   return Number.isFinite(n) ? brl.format(n) : '—';
 }
 
+const brlCusto = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2, maximumFractionDigits: 4 });
+
+/** Custo unitário: até 4 casas quando houver (33,3333), mínimo 2 (12,00). */
+export function formatBRLCusto(value: string | number | null | undefined): string {
+  if (value === null || value === undefined || value === '') return '—';
+  const n = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(n) ? brlCusto.format(n) : '—';
+}
+
 /** "2026-12-05" ou ISO → "05/12/2026" sem passar por Date (evita deslocamento de fuso). */
 export function formatDataCalendario(value: string | null | undefined): string {
   if (!value) return '—';

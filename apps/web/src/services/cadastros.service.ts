@@ -144,7 +144,7 @@ export const funcionariosApi = {
 };
 
 export const fornecedoresApi = {
-  listar: async (params: { page?: number; pageSize?: number; search?: string }) => {
+  listar: async (params: { page?: number; pageSize?: number; search?: string; ativo?: boolean }) => {
     const res = await api.get<ApiListResponse<FornecedorListItem>>('/api/v1/fornecedores', { params });
     return res.data;
   },

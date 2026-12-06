@@ -1,5 +1,6 @@
-import type { Prisma, PrismaClient } from '@prisma/client';
+import { Prisma, type PrismaClient } from '@prisma/client';
 import { NotFoundError } from '../../lib/errors.js';
+import { custoCompraOsSql } from './cmv-compra-os.js';
 import { hoje } from '../financeiro/financeiro.money.js';
 import type { ClientesQuery, DreQuery, EstoqueQuery, FinanceiroQuery, ProdutividadeQuery } from './relatorios.schema.js';
 
@@ -122,7 +123,9 @@ export class RelatoriosService {
       ),
       custo_pecas AS (
         -- CMV pela data de faturamento/entrega da OS (J2), nunca pela da baixa de estoque; cancelada/excluída saem.
-        SELECT COALESCE(SUM(m.custo * m.quantidade), 0) AS custo_mercadorias
+        SELECT COALESCE(SUM(m.custo * m.quantidade), 0)
+               -- W3-A: + custo das peças COMPRA_OS (mesma consulta do DRE: cmv-compra-os.ts)
+               + (${custoCompraOsSql((q) => Prisma.sql`${q} BETWEEN ${de} AND ${ate}`)}) AS custo_mercadorias
         FROM movimentacoes_estoque m
         JOIN ordens_servico o ON o.id = m.os_id
         WHERE m.tipo = 'SAIDA'
@@ -205,7 +208,9 @@ export class RelatoriosService {
       ),
       custo_pecas AS (
         -- J2: CMV pela data de faturamento/entrega da OS; cancelada e excluída saem.
-        SELECT COALESCE(SUM(m.custo * m.quantidade), 0) AS custo_total
+        SELECT COALESCE(SUM(m.custo * m.quantidade), 0)
+               -- W3-A: + custo das peças COMPRA_OS (mesma consulta do DRE: cmv-compra-os.ts)
+               + (${custoCompraOsSql((q) => Prisma.sql`${q} BETWEEN ${de} AND ${ate}`)}) AS custo_total
         FROM movimentacoes_estoque m
         JOIN ordens_servico o ON o.id = m.os_id
         WHERE m.tipo = 'SAIDA'

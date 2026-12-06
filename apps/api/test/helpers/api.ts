@@ -7,7 +7,7 @@ import type { FastifyInstance } from 'fastify';
 
 export const AUTH = { authorization: 'Bearer dev-token' };
 
-type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export function json<T = any>(res: { payload: string }): T {
   return JSON.parse(res.payload) as T;
