@@ -18,6 +18,8 @@ import {
 import { DataGrid, type GridColDef } from '@mui/x-data-grid';
 import { useMemo, useState } from 'react';
 import { Controller, useForm, type UseFormReturn } from 'react-hook-form';
+
+import { ValidadeCampos, ValidadeKmForm, ValidadeMesesForm } from '../../../components/ValidadeCampos.js';
 import { z } from 'zod';
 
 import { calcularMargens, LucroPadraoSchema, ProdutoSchema, type ProdutoInput } from '@oficina/shared';
@@ -54,6 +56,8 @@ const ProdutoFormSchema = ProdutoSchema.extend({
   precoVenda: z.preprocess((v) => (v === '' ? undefined : v), z.coerce.number().min(0).optional()),
   lucroPadrao: z.preprocess((v) => (v === '' || v === undefined ? null : Number(v)), LucroPadraoSchema),
   estoqueMinimo: z.coerce.number().min(0),
+  validadeMeses: ValidadeMesesForm,
+  validadeKm: ValidadeKmForm,
 });
 
 type ProdutoForm = z.input<typeof ProdutoFormSchema>;
@@ -97,6 +101,8 @@ export function ProdutoDataGrid() {
       lucroPadrao: '' as unknown as number,
       estoqueMinimo: 0,
       localizacao: undefined,
+      validadeMeses: null,
+      validadeKm: null,
     },
   });
 
@@ -114,6 +120,8 @@ export function ProdutoDataGrid() {
       lucroPadrao: '' as unknown as number,
       estoqueMinimo: 0,
       localizacao: undefined,
+      validadeMeses: null,
+      validadeKm: null,
     },
   });
 
@@ -193,6 +201,8 @@ export function ProdutoDataGrid() {
                 lucroPadrao: p.row.lucroPadrao == null ? ('' as unknown as number) : Number(p.row.lucroPadrao),
                 estoqueMinimo: Number(p.row.estoqueMinimo ?? 0),
                 localizacao: p.row.localizacao ?? undefined,
+                validadeMeses: p.row.validadeMeses ?? null,
+                validadeKm: p.row.validadeKm ?? null,
               });
             }}
           >
@@ -412,6 +422,7 @@ export function ProdutoDataGrid() {
             {camposPreco(createForm, false)}
             <Controller control={createForm.control} name="estoqueMinimo" render={({ field }) => <TextField {...field} type="number" label="Estoque mínimo" />} />
             <Controller control={createForm.control} name="localizacao" render={({ field }) => <TextField {...field} label="Localização" />} />
+            <ValidadeCampos control={createForm.control} />
           </Stack>
         </DialogContent>
         <DialogActions>
@@ -454,6 +465,7 @@ export function ProdutoDataGrid() {
             {camposPreco(editForm, true)}
             <Controller control={editForm.control} name="estoqueMinimo" render={({ field }) => <TextField {...field} type="number" label="Estoque mínimo" />} />
             <Controller control={editForm.control} name="localizacao" render={({ field }) => <TextField {...field} label="Localização" />} />
+            <ValidadeCampos control={editForm.control} />
           </Stack>
         </DialogContent>
         <DialogActions>
