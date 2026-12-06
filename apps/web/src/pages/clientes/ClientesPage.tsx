@@ -8,6 +8,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog.js';
 import { EmptyState } from '../../components/EmptyState.js';
 import { ErrorState } from '../../components/ErrorState.js';
 import { useClientes, useDeletarCliente } from '../../hooks/useClientes.js';
+import { ExcluidosButton } from '../../components/ExcluidosButton.js';
 function useDebounced(value: string, delayMs: number) {
   const [v, setV] = useState(value);
   useEffect(() => {
@@ -103,6 +104,7 @@ export function ClientesPage() {
           Clientes
         </Typography>
         <Stack direction="row" spacing={1}>
+          <ExcluidosButton recurso="clientes" rotulo="Clientes" rota="/clientes" colunas={[{ titulo: 'Nome', valor: (l) => String(l.nome ?? '') }, { titulo: 'Documento', valor: (l) => String(l.documento ?? '') }]} />
           <TextField size="small" label="Buscar" value={search} onChange={(e) => setSearch(e.target.value)} />
           <TextField
             size="small"

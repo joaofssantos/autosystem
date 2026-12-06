@@ -3,6 +3,7 @@ import { Alert, Box, Button, Chip, Dialog, DialogContent, DialogTitle, Stack, Ta
 import { DataGrid, type GridColDef } from '@mui/x-data-grid';
 import { useMemo, useState } from 'react';
 
+import { useCan } from '../../lib/permissions.js';
 import { MovimentacaoSchema, type MovimentacaoInput } from '@oficina/shared';
 import { useMovimentacoes, usePedidos, useProdutos, useReceberPedido } from '../../hooks/useEstoque.js';
 import type { MovimentacaoRow, PedidoRow, ProdutoRow } from '../../services/estoque.service.js';
@@ -36,6 +37,8 @@ function TabPanel(props: { value: number; index: number; children: React.ReactNo
 }
 
 export function EstoquePage() {
+  // W2-9: total do pedido de compra é custo — some para quem não tem `custo:ver`.
+  const podeVerCusto = useCan('custo:ver');
   const [tab, setTab] = useState(0);
 
   const [movPage, setMovPage] = useState(0);
@@ -88,7 +91,7 @@ export function EstoquePage() {
         renderCell: (p) => <PedidoStatusStepper status={p.value as PedidoStatus} />,
         sortable: false,
       },
-      { field: 'total', headerName: 'Total', width: 140, renderCell: (p) => `R$ ${String(p.value ?? 0)}` },
+      ...(podeVerCusto ? [{ field: 'total', headerName: 'Total', width: 140, renderCell: (p: { value?: unknown }) => `R$ ${String(p.value ?? 0)}` } as GridColDef<PedidoRow>] : []),
       {
         field: 'actions',
         headerName: 'Ações',
@@ -115,7 +118,7 @@ export function EstoquePage() {
         },
       },
     ],
-    [receber],
+    [receber, podeVerCusto],
   );
 
   return (

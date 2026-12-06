@@ -19,6 +19,7 @@ import { DataGrid, type GridColDef } from '@mui/x-data-grid';
 import { useMemo, useState } from 'react';
 import { Controller, useForm, type UseFormReturn } from 'react-hook-form';
 
+import { ExcluidosButton } from '../../../components/ExcluidosButton.js';
 import { ValidadeCampos, ValidadeKmForm, ValidadeMesesForm } from '../../../components/ValidadeCampos.js';
 import { z } from 'zod';
 
@@ -127,6 +128,8 @@ export function ProdutoDataGrid() {
 
   // Só quem edita produto precisa do método (e pode lê-lo).
   const podeEditar = useCan('estoque:write');
+  // W2-9: custo, margem e lucro só para quem tem `custo:ver` — a API já nem manda os campos.
+  const podeVerCusto = useCan('custo:ver');
   const metodo = useConfiguracao({ enabled: podeEditar }).data?.data.metodoPreco;
   // Valores carregados na edição: o que não mudou não é enviado, e a API decide se recalcula.
   const [original, setOriginal] = useState<{ precoCompra: number; precoVenda: number; lucroPadrao: number | null } | null>(null);
@@ -162,7 +165,7 @@ export function ProdutoDataGrid() {
         valueGetter: (_value, row) => row.precoVenda,
         renderCell: (p) => `R$ ${String(p.value ?? 0)}`,
       },
-      ...(['margem', 'markup'] as const).map((campo): GridColDef<ProdutoRow> => ({
+      ...(podeVerCusto ? (['margem', 'markup'] as const) : []).map((campo): GridColDef<ProdutoRow> => ({
         field: campo,
         headerName: campo === 'margem' ? 'Margem' : 'Markup',
         width: 100,
@@ -211,7 +214,7 @@ export function ProdutoDataGrid() {
         ),
       },
     ],
-    [editForm],
+    [editForm, podeVerCusto],
   );
 
   const submitCreate = createForm.handleSubmit(async (values) => {
@@ -248,6 +251,8 @@ export function ProdutoDataGrid() {
     const precoVenda = form.watch('precoVenda');
     return (
       <>
+        {podeVerCusto ? (
+        <>
         <Controller
           control={form.control}
           name="precoCompra"
@@ -275,6 +280,8 @@ export function ProdutoDataGrid() {
             />
           )}
         />
+        </>
+        ) : null}
         <Controller
           control={form.control}
           name="precoVenda"
@@ -293,6 +300,7 @@ export function ProdutoDataGrid() {
             />
           )}
         />
+        {podeVerCusto ? (
         <Precificacao
           custo={custo}
           lucro={lucro}
@@ -306,6 +314,7 @@ export function ProdutoDataGrid() {
             form.setValue('precoVenda', v, { shouldDirty: true });
           }}
         />
+        ) : null}
       </>
     );
   };
@@ -320,6 +329,7 @@ export function ProdutoDataGrid() {
         <Typography variant="h6" fontWeight={800} sx={{ flex: 1 }}>
           Produtos
         </Typography>
+        <ExcluidosButton recurso="produtos" rotulo="Produtos" rota="/estoque/produtos" colunas={[{ titulo: 'Código', valor: (l) => String(l.codigo ?? '') }, { titulo: 'Nome', valor: (l) => String(l.nome ?? '') }]} />
         <TextField
           size="small"
           label="Buscar"

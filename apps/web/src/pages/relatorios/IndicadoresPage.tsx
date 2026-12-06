@@ -142,10 +142,10 @@ function Grafico({ d }: { d: IndicadoresDTO }) {
         </Typography>
         <Box sx={{ width: '100%', height: 280 }}>
           <ResponsiveContainer>
-            <ComposedChart data={dados}>
+            <ComposedChart data={dados} margin={{ left: 16, right: 16 }}>
               <CartesianGrid strokeDasharray="3 3" />
               <XAxis dataKey="mes" />
-              <YAxis tickFormatter={(v: number) => formatBRL(v)} width={90} />
+              <YAxis tickFormatter={(v: number) => formatBRL(v)} width={120} />
               <Tooltip formatter={(v: number) => formatBRL(v)} />
               <Legend />
               <Bar dataKey="llc" name="LLC do mês">

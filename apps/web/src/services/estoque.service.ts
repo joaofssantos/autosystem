@@ -24,7 +24,8 @@ export type ProdutoRow = {
   descricao?: string | null;
   categoria: ProdutoInput['categoria'];
   unidade: string;
-  precoCompra: string | number;
+  /** Ausente para quem não tem `custo:ver` (a API remove o campo). */
+  precoCompra?: string | number;
   precoVenda: string | number;
   lucroPadrao?: string | number | null;
   estoque: string | number;
@@ -77,7 +78,8 @@ export type PedidoRow = {
   id: string;
   fornecedorId: string;
   status: 'RASCUNHO' | 'ENVIADO' | 'RECEBIDO' | 'CANCELADO';
-  total: string | number;
+  /** Ausente para quem não tem `custo:ver`. */
+  total?: string | number;
   observacoes?: string | null;
   createdAt: string;
   updatedAt: string;

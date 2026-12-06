@@ -6,6 +6,7 @@ import { Link, useNavigate } from 'react-router-dom';
 
 import { ConfirmDialog } from '../../components/ConfirmDialog.js';
 import { useDeletarFuncionario, useFuncionarios } from '../../hooks/useFuncionarios.js';
+import { ExcluidosButton } from '../../components/ExcluidosButton.js';
 
 type Row = {
   id: string;
@@ -99,6 +100,7 @@ export function FuncionariosPage() {
           Funcionários
         </Typography>
         <Stack direction="row" spacing={1}>
+          <ExcluidosButton recurso="funcionarios" rotulo="Funcionários" rota="/funcionarios" colunas={[{ titulo: 'Nome', valor: (l) => String(l.nome ?? '') }, { titulo: 'Documento', valor: (l) => String(l.documento ?? '') }]} />
           <TextField size="small" label="Especialidade" value={especialidade} onChange={(e) => setEspecialidade(e.target.value)} />
           <TextField
             size="small"

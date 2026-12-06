@@ -70,6 +70,8 @@ const CONFIG: Record<RecursoRestauravel, Config> = {
   },
 };
 
+const capitalizar = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
 export class RestaurarService {
   constructor(private prisma: PrismaClient) {}
 
@@ -94,7 +96,7 @@ export class RestaurarService {
     const c = CONFIG[recurso];
     const modelo = c.modelo(this.prisma);
     const registro = await modelo.findFirst({ where: { id, deletedAt: { not: null } } });
-    if (!registro) throw new NotFoundError(`${c.rotulo[0].toUpperCase()}${c.rotulo.slice(1)} excluído não encontrado`);
+    if (!registro) throw new NotFoundError(`${capitalizar(c.rotulo)} excluído não encontrado`);
 
     if (recurso === 'veiculos') {
       const dono = await this.prisma.cliente.findFirst({ where: { id: registro.clienteId as string, deletedAt: null }, select: { id: true } });
@@ -113,6 +115,6 @@ export class RestaurarService {
       data: { deletedAt: null, ...c.aoRestaurar, ...(c.updatedBy ? { updatedBy: userId } : {}) },
       ...(c.include ? { include: c.include } : {}),
     });
-    return { data: restaurado, message: `${c.rotulo[0].toUpperCase()}${c.rotulo.slice(1)} restaurado com sucesso` };
+    return { data: restaurado, message: `${capitalizar(c.rotulo)} restaurado com sucesso` };
   }
 }

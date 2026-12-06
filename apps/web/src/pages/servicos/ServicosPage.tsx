@@ -4,6 +4,7 @@ import { useState } from 'react';
 
 import { ServicoDataGrid } from './components/ServicoDataGrid.js';
 import { TemparioResolverWidget } from './components/TemparioResolverWidget.js';
+import { ExcluidosButton } from '../../components/ExcluidosButton.js';
 
 function TabPanel(props: { value: number; index: number; children: React.ReactNode }) {
   if (props.value !== props.index) return null;
@@ -20,6 +21,8 @@ export function ServicosPage() {
         <Typography variant="h5" fontWeight={800}>
           Serviços
         </Typography>
+        <Box sx={{ flex: 1 }} />
+        <ExcluidosButton recurso="servicos" rotulo="Serviços" rota="/servicos" colunas={[{ titulo: 'Nome', valor: (l) => String(l.nome ?? '') }, { titulo: 'Categoria', valor: (l) => String(l.categoria ?? '') }]} />
       </Stack>
 
       <Tabs value={tab} onChange={(_, v) => setTab(v)}>
