@@ -367,6 +367,20 @@ describe('DRE / CMV', () => {
   });
 });
 
+describe('produtividade de mão de obra (D-W111-8: não muda)', () => {
+  it('comissão de venda de balcão não entra no total de comissões da produtividade', async () => {
+    const a = await peca(100, 40);
+    const pix = await formaPix();
+    const url = `/api/v1/relatorios/produtividade?de=${mes}-01&ate=${ultimoDiaDoMes(mes)}&funcionarioId=${vendedorId}`;
+    const antes = (await owner.get(url)).data[0];
+    const v = await venda([{ produtoId: a, quantidade: 1 }]);
+    await recep.call(`${V}/${v.id}/finalizar`, { pagamentos: [{ formaPagamentoId: pix.id, valor: 100 }] });
+    const depois = (await owner.get(url)).data[0];
+    expect(depois.totalComissoes).toBe(antes.totalComissoes);
+    expect(depois.receitaTotal).toBe(antes.receitaTotal);
+  });
+});
+
 describe('DRE / desconto geral', () => {
   it('vendas brutas − descontos = líquida', async () => {
     const a = await peca(100, 40);

@@ -54,6 +54,8 @@ export class RelatoriosService {
         SELECT funcionario_id, SUM(valor_calculado) AS total_comissoes
         FROM comissoes
         WHERE created_at BETWEEN ${de} AND ${ate}
+          -- Produtividade de mão de obra: só comissões de OS (a de venda de balcão fica fora — D-W111-8).
+          AND ordem_servico_id IS NOT NULL
         GROUP BY funcionario_id
       )
       SELECT
