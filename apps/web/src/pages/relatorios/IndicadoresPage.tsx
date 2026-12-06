@@ -1,5 +1,6 @@
 import { Alert, Box, Card, CardContent, Chip, CircularProgress, Grid, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Bar, CartesianGrid, Cell, ComposedChart, Legend, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { CorLlc, IndicadoresDTO, IndicadorMesDTO } from '@oficina/shared';
 
@@ -61,7 +62,7 @@ function Cards({ d }: { d: IndicadoresDTO }) {
           testid="ind-card-objetivo"
           titulo="Objetivo de faturamento"
           valor={semMeta ? '—' : formatBRL(c.objetivo)}
-          dica={semMeta ? 'Defina a meta de lucro em Configurações → Geral' : `Para ${pct(d.periodo.metaLucroEquipe)} de lucro`}
+          dica={semMeta ? 'Defina a meta de lucro em Configurações → Operacional' : `Para ${pct(d.periodo.metaLucroEquipe)} de lucro`}
         />
       </Grid>
       <Grid item xs={12} sm={4}>
@@ -163,8 +164,10 @@ function Grafico({ d }: { d: IndicadoresDTO }) {
 }
 
 export function IndicadoresPage() {
-  const [de, setDe] = useState('');
-  const [ate, setAte] = useState('');
+  // `?de=AAAA-MM&ate=AAAA-MM` abre o filtro já preenchido (link direto).
+  const [params] = useSearchParams();
+  const [de, setDe] = useState(params.get('de') ?? '');
+  const [ate, setAte] = useState(params.get('ate') ?? '');
   const q = useIndicadores(de || undefined, ate || undefined);
   const d = q.data;
 

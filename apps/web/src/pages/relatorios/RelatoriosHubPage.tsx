@@ -2,18 +2,10 @@ import { Assessment, Groups, Inventory2, Paid, QueryStats, TrendingUp } from '@m
 import { Box, Card, CardActionArea, CardContent, Grid, Stack, Typography } from '@mui/material';
 import { Link } from 'react-router-dom';
 
-import { hasPermission } from '@oficina/shared';
-import { env } from '../../lib/env.js';
-
-function resolveRole(): 'owner' | 'manager' | 'receptionist' | 'mechanic' | 'customer' {
-  // Heurística mínima: em desenvolvimento com dev-token, backend assume owner.
-  if (import.meta.env.DEV && env.API_TOKEN === 'dev-token') return 'owner';
-  return 'mechanic';
-}
+import { useCan } from '../../lib/permissions.js';
 
 export function RelatoriosHubPage() {
-  const role = resolveRole();
-  const canFinance = hasPermission(role, 'relatorio:financeiro');
+  const canFinance = useCan('relatorio:financeiro');
 
   return (
     <Box>
