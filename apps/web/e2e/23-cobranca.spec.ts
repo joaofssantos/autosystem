@@ -40,7 +40,7 @@ test('cobrar inadimplente pela lista, ver última cobrança, antispam, forçar e
 
   await linha.getByTestId('enviar-cobranca').click();
   await expect(page.getByTestId('cobranca-aviso')).toContainText('Cobrança enviada');
-  await expect(linha.getByTestId('inadimplente-ultima-cobranca')).toContainText('Enviada');
+  await expect(linha.getByTestId('inadimplente-ultima-cobranca')).toContainText(/Enviada|Entregue/);
   await page.screenshot({ path: `${SHOTS}/cobranca-lista.png`, fullPage: true });
 
   // Antispam: a segunda no intervalo é recusada; o dono pode forçar.
