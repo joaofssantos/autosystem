@@ -1050,6 +1050,18 @@ model CategoriaFinanceira {
   @@map("categorias_financeiras")
 }
 
+// W2-6: dias úteis por mês (um registro por mês salvo; sem registro = "não informado").
+model CalendarioUtil {
+  id        String   @id @default(uuid())
+  mes       String   @unique // AAAA-MM
+  dias      Int[] // dias do mês (1–31) que são úteis
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  updatedBy String?  @map("updated_by")
+
+  @@map("calendarios_uteis")
+}
+
 enum ModoLancamento {
   AVISTA
   PARCELADO

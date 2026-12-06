@@ -1,11 +1,20 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-import { DreMensalQuerySchema, hasPermission, IndicadoresQuerySchema } from '@oficina/shared';
+import {
+  CalendarioUtilBodySchema,
+  CalendarioUtilParamsSchema,
+  DesempenhoQuerySchema,
+  DreMensalQuerySchema,
+  hasPermission,
+  IndicadoresQuerySchema,
+} from '@oficina/shared';
 
 import { authMiddleware, requirePermission, tenantMiddleware } from '../../middleware/tenant.middleware.js';
 import { cacheGet, cacheSet } from '../../lib/redis.js';
 import { BusinessRuleError, ForbiddenError, NotFoundError } from '../../lib/errors.js';
+import { CalendarioService } from './calendario.service.js';
+import { DesempenhoService } from './desempenho.service.js';
 import { DreService } from './dre.service.js';
 import { IndicadoresService } from './indicadores.service.js';
 import { RelatoriosService } from './relatorios.service.js';
@@ -75,6 +84,31 @@ export async function relatoriosRoutes(app: FastifyInstance) {
       const query = IndicadoresQuerySchema.parse(req.query);
       return { data: await new IndicadoresService(req.prisma!).calcular(query) };
     },
+  );
+
+  // W2-6: painel de desempenho e calendário de dias úteis. Sem cache. Só o painel depende do calendário.
+  app.get(
+    '/relatorios/desempenho',
+    { preHandler: [authMiddleware, tenantMiddleware, requirePermission('custo:ver')] },
+    async (req) => ({ data: await new DesempenhoService(req.prisma!).calcular(DesempenhoQuerySchema.parse(req.query)) }),
+  );
+
+  app.get(
+    '/relatorios/calendario/:mes',
+    { preHandler: [authMiddleware, tenantMiddleware, requirePermission('custo:ver')] },
+    async (req) => ({ data: await new CalendarioService(req.prisma!).obter(CalendarioUtilParamsSchema.parse(req.params).mes) }),
+  );
+
+  app.put(
+    '/relatorios/calendario/:mes',
+    { preHandler: [authMiddleware, tenantMiddleware, requirePermission('config:indicadores')] },
+    async (req) => ({
+      data: await new CalendarioService(req.prisma!).salvar(
+        CalendarioUtilParamsSchema.parse(req.params).mes,
+        CalendarioUtilBodySchema.parse(req.body),
+        req.user!.id,
+      ),
+    }),
   );
 
   app.get(
