@@ -157,6 +157,7 @@ export class FuncionarioService {
         valorCalculado: true,
         createdAt: true,
         ordemServico: { select: { id: true, numero: true, status: true } },
+        venda: { select: { id: true, numero: true, situacao: true } },
         osItem: { select: { id: true, descricao: true } },
       },
     });

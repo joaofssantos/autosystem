@@ -138,6 +138,7 @@ export const ListarTitulosQuerySchema = PaginationSchema.extend({
   status: z.enum(STATUS_TITULO).optional(),
   clienteId: z.string().uuid().optional(),
   ordemServicoId: z.string().uuid().optional(),
+  vendaId: z.string().uuid().optional(),
   /** Vencimento >= de. */
   de: DataCalendarioSchema.optional(),
   /** Vencimento <= ate. */
@@ -175,8 +176,11 @@ export type FormaPagamentoDTO = {
 export type TituloReceberDTO = {
   id: string;
   pagamentoId: string;
-  ordemServicoId: string;
-  clienteId: string;
+  /** Dono: OS ou venda de balcão (exatamente um). */
+  ordemServicoId: string | null;
+  vendaId: string | null;
+  /** Nulo só em venda de balcão sem cliente (título já nasce pago). */
+  clienteId: string | null;
   formaPagamentoId: string;
   contaId: string | null;
   numeroParcela: number;
@@ -190,12 +194,13 @@ export type TituloReceberDTO = {
   status: StatusTitulo;
   cliente?: { id: string; nome: string };
   ordemServico?: { id: string; numero: string };
+  venda?: { id: string; numero: string };
   formaPagamento?: { id: string; nome: string; tipo: TipoFormaPagamento };
 };
 
 export type PagamentoOsDTO = {
   id: string;
-  ordemServicoId: string;
+  ordemServicoId: string | null;
   formaPagamentoId: string;
   formaPagamento: { id: string; nome: string; tipo: TipoFormaPagamento };
   contaId: string | null;

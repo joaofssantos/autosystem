@@ -21,7 +21,7 @@ import {
 } from '@oficina/shared';
 
 import { BusinessRuleError, ConflictError, NotFoundError } from '../../lib/errors.js';
-import { travarOs, travarTitulo } from '../os/os.lock.js';
+import { travarDonoDoTitulo, travarOs, travarTitulo } from '../os/os.lock.js';
 import {
   addDias,
   brl,
@@ -50,6 +50,7 @@ type DbClient = Prisma.TransactionClient | PrismaClient;
 type TituloComRelacoes = TituloReceber & {
   cliente?: { id: string; nome: string } | null;
   ordemServico?: { id: string; numero: string } | null;
+  venda?: { id: string; numero: string } | null;
   formaPagamento?: { id: string; nome: string; tipo: FormaPagamento['tipo'] } | null;
 };
 
@@ -107,6 +108,7 @@ function tituloDTO(t: TituloComRelacoes, dataHoje: string): TituloReceberDTO {
     id: t.id,
     pagamentoId: t.pagamentoId,
     ordemServicoId: t.ordemServicoId,
+    vendaId: t.vendaId,
     clienteId: t.clienteId,
     formaPagamentoId: t.formaPagamentoId,
     contaId: t.contaId,
@@ -121,6 +123,7 @@ function tituloDTO(t: TituloComRelacoes, dataHoje: string): TituloReceberDTO {
     status: statusTitulo(t, dataHoje),
     ...(t.cliente ? { cliente: t.cliente } : {}),
     ...(t.ordemServico ? { ordemServico: t.ordemServico } : {}),
+    ...(t.venda ? { venda: t.venda } : {}),
     ...(t.formaPagamento ? { formaPagamento: t.formaPagamento } : {}),
   };
 }
@@ -173,6 +176,87 @@ export async function valorAtrasadoCliente(db: DbClient, clienteId: string, data
   return (agg._sum.valor ?? ZERO).minus(agg._sum.valorPago ?? ZERO);
 }
 
+
+/**
+ * Cria o pagamento e as parcelas (títulos) — o mesmo caminho para OS e venda de balcão. Com baixa automática
+ * da forma (ou `baixaImediata`), cada título nasce pago com a baixa registrada (`baixaEm`, se informado, vira
+ * o `created_at` da baixa: a venda usa o instante da finalização para separar essas baixas das posteriores).
+ */
+export async function criarPagamentoComTitulos(
+  tx: Prisma.TransactionClient,
+  p: {
+    dono: { ordemServicoId: string } | { vendaId: string };
+    clienteId: string | null;
+    forma: FormaPagamento;
+    contaId: string | null;
+    valor: Prisma.Decimal;
+    parcelas: number;
+    efetuadoEm: string;
+    observacoes: string | null;
+    userId: string;
+    baixaImediata?: boolean;
+    baixaEm?: Date;
+  },
+) {
+  const { forma, contaId, valor, efetuadoEm, userId } = p;
+  const pago = forma.baixaAutomatica || p.baixaImediata === true;
+  const ordemServicoId = 'ordemServicoId' in p.dono ? p.dono.ordemServicoId : null;
+  const vendaId = 'vendaId' in p.dono ? p.dono.vendaId : null;
+  const criado = await tx.pagamentoOs.create({
+    data: {
+      ordemServicoId,
+      vendaId,
+      formaPagamentoId: forma.id,
+      contaId,
+      valor,
+      parcelas: p.parcelas,
+      tarifa: forma.tarifa,
+      tarifaValor: centavos(valor.mul(forma.tarifa)),
+      efetuadoEm: paraDate(efetuadoEm),
+      observacoes: p.observacoes,
+      status: 'ATIVO',
+      createdBy: userId,
+    },
+  });
+
+  const partes = dividirEmParcelas(valor, p.parcelas);
+  for (const [i, parte] of partes.entries()) {
+    // Baixa imediata sem a forma pedir: vence no ato (não há prazo para quem já pagou).
+    const dias = forma.baixaAutomatica || !pago ? forma.diasPrimeiroVencimento + i * forma.intervaloDias : 0;
+    const vencimento = addDias(efetuadoEm, dias);
+    const titulo = await tx.tituloReceber.create({
+      data: {
+        pagamentoId: criado.id,
+        ordemServicoId,
+        vendaId,
+        clienteId: p.clienteId,
+        formaPagamentoId: forma.id,
+        contaId,
+        numeroParcela: i + 1,
+        totalParcelas: p.parcelas,
+        valor: parte,
+        valorPago: pago ? parte : ZERO,
+        vencimento: paraDate(vencimento),
+        pagoEm: pago ? paraDate(efetuadoEm) : null,
+        situacao: pago ? 'PAGO' : 'ABERTO',
+      },
+    });
+    if (pago) {
+      await tx.baixaTitulo.create({
+        data: {
+          tituloId: titulo.id,
+          contaId,
+          valor: parte,
+          dataPagamento: paraDate(efetuadoEm),
+          observacoes: forma.baixaAutomatica ? 'Baixa automática da forma de pagamento' : 'Baixa imediata da venda de balcão',
+          createdBy: userId,
+          ...(p.baixaEm ? { createdAt: p.baixaEm } : {}),
+        },
+      });
+    }
+  }
+  return criado;
+}
 
 export class FinanceiroService {
   constructor(private prisma: PrismaClient) {}
@@ -409,54 +493,17 @@ export class FinanceiroService {
       }
 
       const efetuadoEm = body.efetuadoEm ?? dataHoje;
-      const criado = await tx.pagamentoOs.create({
-        data: {
-          ordemServicoId: osId,
-          formaPagamentoId: forma.id,
-          contaId,
-          valor,
-          parcelas: body.parcelas,
-          tarifa: forma.tarifa,
-          tarifaValor: centavos(valor.mul(forma.tarifa)),
-          efetuadoEm: paraDate(efetuadoEm),
-          observacoes: body.observacoes ?? null,
-          status: 'ATIVO',
-          createdBy: userId,
-        },
+      const criado = await criarPagamentoComTitulos(tx, {
+        dono: { ordemServicoId: osId },
+        clienteId: os.clienteId,
+        forma,
+        contaId,
+        valor,
+        parcelas: body.parcelas,
+        efetuadoEm,
+        observacoes: body.observacoes ?? null,
+        userId,
       });
-
-      const partes = dividirEmParcelas(valor, body.parcelas);
-      for (const [i, parte] of partes.entries()) {
-        const vencimento = addDias(efetuadoEm, forma.diasPrimeiroVencimento + i * forma.intervaloDias);
-        const titulo = await tx.tituloReceber.create({
-          data: {
-            pagamentoId: criado.id,
-            ordemServicoId: osId,
-            clienteId: os.clienteId,
-            formaPagamentoId: forma.id,
-            contaId,
-            numeroParcela: i + 1,
-            totalParcelas: body.parcelas,
-            valor: parte,
-            valorPago: forma.baixaAutomatica ? parte : ZERO,
-            vencimento: paraDate(vencimento),
-            pagoEm: forma.baixaAutomatica ? paraDate(efetuadoEm) : null,
-            situacao: forma.baixaAutomatica ? 'PAGO' : 'ABERTO',
-          },
-        });
-        if (forma.baixaAutomatica) {
-          await tx.baixaTitulo.create({
-            data: {
-              tituloId: titulo.id,
-              contaId,
-              valor: parte,
-              dataPagamento: paraDate(efetuadoEm),
-              observacoes: 'Baixa automática da forma de pagamento',
-              createdBy: userId,
-            },
-          });
-        }
-      }
 
       return tx.pagamentoOs.findUniqueOrThrow({ where: { id: criado.id }, include: INCLUDE_PAGAMENTO });
     });
@@ -494,20 +541,25 @@ export class FinanceiroService {
     const dataHoje = hoje();
     const alvo = await this.prisma.tituloReceber.findUnique({
       where: { id: tituloId },
-      select: { ordemServicoId: true },
+      select: { ordemServicoId: true, vendaId: true },
     });
     if (!alvo) throw new NotFoundError('Título não encontrado');
 
     const resultado = await this.prisma.$transaction(async (tx) => {
       // Mesma ordem de travas em todo o financeiro: OS → título. O estorno trava a OS; sem isso, uma baixa
       // concorrente podia ficar ativa num título que o estorno acabou de cancelar (QA rodada 2).
-      await travarOs(tx, alvo.ordemServicoId);
+      // Venda de balcão: a trava do dono é a da venda (o cancelamento da venda trava a venda).
+      await travarDonoDoTitulo(tx, alvo);
       await travarTitulo(tx, tituloId);
       // Relido depois das travas: o estorno pode ter cancelado o título enquanto esperávamos.
       const titulo = await tx.tituloReceber.findUnique({ where: { id: tituloId } });
       if (!titulo) throw new NotFoundError('Título não encontrado');
       if (titulo.situacao === 'PAGO') throw new BusinessRuleError('Título já está pago');
-      if (titulo.situacao === 'CANCELADO') throw new BusinessRuleError('Título cancelado (pagamento estornado)');
+      if (titulo.situacao === 'CANCELADO') {
+        throw new BusinessRuleError(
+          titulo.vendaId ? 'Título cancelado (venda cancelada)' : 'Título cancelado (pagamento estornado)',
+        );
+      }
 
       const aberto = valorAberto(titulo);
       const valor = body.valor !== undefined ? decDeEntrada(body.valor) : aberto;
@@ -569,6 +621,7 @@ export class FinanceiroService {
     const base: Prisma.TituloReceberWhereInput[] = [];
     if (params.clienteId) base.push({ clienteId: params.clienteId });
     if (params.ordemServicoId) base.push({ ordemServicoId: params.ordemServicoId });
+    if (params.vendaId) base.push({ vendaId: params.vendaId });
     if (params.de) base.push({ vencimento: { gte: paraDate(params.de) } });
     if (params.ate) base.push({ vencimento: { lte: paraDate(params.ate) } });
 
@@ -584,6 +637,7 @@ export class FinanceiroService {
         include: {
           cliente: { select: { id: true, nome: true } },
           ordemServico: { select: { id: true, numero: true } },
+          venda: { select: { id: true, numero: true } },
           formaPagamento: { select: { id: true, nome: true, tipo: true } },
         },
       }),
@@ -622,7 +676,13 @@ export class FinanceiroService {
     const dataHoje = hoje();
     const grupos = await this.prisma.tituloReceber.groupBy({
       by: ['clienteId'],
-      where: { situacao: 'ABERTO', vencimento: { lt: paraDate(dataHoje) }, cliente: { deletedAt: null } },
+      // Título sem cliente (venda de balcão) nunca fica em aberto; o filtro explícito só garante o tipo.
+      where: {
+        situacao: 'ABERTO',
+        vencimento: { lt: paraDate(dataHoje) },
+        clienteId: { not: null },
+        cliente: { deletedAt: null },
+      },
       _sum: { valor: true, valorPago: true },
       _count: { _all: true },
       _min: { vencimento: true },
@@ -630,7 +690,7 @@ export class FinanceiroService {
     if (grupos.length === 0) return { data: [] };
 
     const clientes = await this.prisma.cliente.findMany({
-      where: { id: { in: grupos.map((g) => g.clienteId) } },
+      where: { id: { in: grupos.flatMap((g) => (g.clienteId ? [g.clienteId] : [])) } },
       select: {
         id: true,
         nome: true,
@@ -644,7 +704,7 @@ export class FinanceiroService {
 
     const data = grupos
       .map((g) => {
-        const c = porId.get(g.clienteId)!;
+        const c = porId.get(g.clienteId!)!;
         const atrasado = (g._sum.valor ?? ZERO).minus(g._sum.valorPago ?? ZERO);
         return {
           atrasado,

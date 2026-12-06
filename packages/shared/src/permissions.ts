@@ -22,6 +22,11 @@ export const PERMISSIONS = {
   'estoque:write': ['owner', 'manager'],
   'estoque:delete': ['owner'],
 
+  // Balcão (venda direta de peças — W1-11)
+  'balcao:read': ['owner', 'manager', 'receptionist', 'mechanic'],
+  'balcao:write': ['owner', 'manager', 'receptionist'],
+  'balcao:cancelar': ['owner', 'manager'],
+
   // Agenda
   'agenda:read': ['owner', 'manager', 'receptionist', 'mechanic'],
   'agenda:write': ['owner', 'manager', 'receptionist'],

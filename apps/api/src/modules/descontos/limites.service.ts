@@ -24,14 +24,15 @@ function menor(...limites: LimiteEfetivo[]): LimiteEfetivo {
 export async function limitesEfetivos(
   db: Prisma.TransactionClient | PrismaClient,
   quem: QuemGrava,
-  clienteId: string,
+  /** Nulo: venda de balcão sem cliente (fonte "cliente" não se aplica). */
+  clienteId: string | null,
 ): Promise<LimitesEfetivos> {
   if (quem.role === 'owner') return { pecas: null, servicos: null, geral: null };
 
   const [oficina, usuario, cliente] = await Promise.all([
     db.configuracao.findFirst({ select: SELECT }),
     db.usuario.findFirst({ where: { clerkId: quem.id, deletedAt: null }, select: SELECT }),
-    db.cliente.findFirst({ where: { id: clienteId }, select: SELECT }),
+    clienteId ? db.cliente.findFirst({ where: { id: clienteId }, select: SELECT }) : Promise.resolve(null),
   ]);
   const fontes: Array<[FonteLimite, Colunas]> = [
     ['oficina', oficina],
@@ -52,7 +53,7 @@ export async function limitesEfetivos(
   return { pecas, servicos, geral: menor(pecas, servicos) };
 }
 
-function assegurar(desconto: Prisma.Decimal, limite: LimiteEfetivo, onde: string) {
+export function assegurar(desconto: Prisma.Decimal, limite: LimiteEfetivo, onde: string) {
   if (!limite) return;
   const pct = desconto.mul(100);
   if (pct.lte(limite.limite)) return;
