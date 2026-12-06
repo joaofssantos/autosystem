@@ -59,6 +59,7 @@ export type ListarInteracoesParams = {
   page?: number;
   pageSize?: number;
   clienteId?: string;
+  tipo?: string;
   de?: string;
   ate?: string;
 };
@@ -77,6 +78,10 @@ export type ConfiguracaoCrm = {
   kmAntecedencia: number;
   diasAntecedenciaPreventiva: number;
   mensagemPreventiva: string;
+  mensagemCobranca: string;
+  diasEntreCobrancas: number;
+  cobrancaAutomatica: boolean;
+  diasAtrasoMinimo: number;
   updatedAt: string;
 };
 

@@ -1,6 +1,6 @@
 import {
   Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Link as MuiLink,
-  MenuItem, Stack, Switch, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography,
+  MenuItem, Stack, Switch, Table, TableBody, TableCell, TableHead, TablePagination, TableRow, TextField, Typography,
 } from '@mui/material';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -64,6 +64,9 @@ export function CrmPreventivasPage() {
   const [de, setDe] = useState('');
   const [ate, setAte] = useState('');
   const [atrasadas, setAtrasadas] = useState(false);
+  const [porKm, setPorKm] = useState(false);
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(50);
   const [agendando, setAgendando] = useState<PreventivaDto | null>(null);
 
   const q = usePreventivas({
@@ -71,6 +74,9 @@ export function CrmPreventivasPage() {
     de: de || undefined,
     ate: ate || undefined,
     atrasadas: atrasadas ? true : undefined,
+    porKm: porKm ? true : undefined,
+    page: page + 1,
+    pageSize,
   });
   const lembrar = useLembrarPreventiva();
   const cancelar = useCancelarPreventiva();
@@ -84,15 +90,16 @@ export function CrmPreventivasPage() {
         Próximas preventivas
       </Typography>
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'center' }} sx={{ mb: 2 }}>
-        <TextField select size="small" label="Situação" value={situacao} onChange={(e) => setSituacao(e.target.value as SituacaoPreventiva | '')} sx={{ minWidth: 180 }} inputProps={{ 'data-testid': 'preventivas-filtro-situacao' }}>
+        <TextField select size="small" label="Situação" value={situacao} onChange={(e) => { setSituacao(e.target.value as SituacaoPreventiva | ''); setPage(0); }} sx={{ minWidth: 180 }} inputProps={{ 'data-testid': 'preventivas-filtro-situacao' }}>
           <MenuItem value="">Todas</MenuItem>
           {(['PENDENTE', 'LEMBRADA', 'AGENDADA', 'REALIZADA', 'CANCELADA'] as const).map((s) => (
             <MenuItem key={s} value={s}>{s}</MenuItem>
           ))}
         </TextField>
-        <TextField size="small" label="De" type="date" value={de} onChange={(e) => setDe(e.target.value)} InputLabelProps={{ shrink: true }} />
-        <TextField size="small" label="Até" type="date" value={ate} onChange={(e) => setAte(e.target.value)} InputLabelProps={{ shrink: true }} />
-        <FormControlLabel control={<Switch checked={atrasadas} onChange={(e) => setAtrasadas(e.target.checked)} />} label="Só atrasadas" />
+        <TextField size="small" label="De" type="date" value={de} onChange={(e) => { setDe(e.target.value); setPage(0); }} InputLabelProps={{ shrink: true }} />
+        <TextField size="small" label="Até" type="date" value={ate} onChange={(e) => { setAte(e.target.value); setPage(0); }} InputLabelProps={{ shrink: true }} />
+        <FormControlLabel control={<Switch checked={atrasadas} onChange={(e) => { setAtrasadas(e.target.checked); setPage(0); }} inputProps={{ 'data-testid': 'preventivas-filtro-atrasadas' } as React.InputHTMLAttributes<HTMLInputElement>} />} label="Só atrasadas" />
+        <FormControlLabel control={<Switch checked={porKm} onChange={(e) => { setPorKm(e.target.checked); setPage(0); }} inputProps={{ 'data-testid': 'preventivas-filtro-por-km' } as React.InputHTMLAttributes<HTMLInputElement>} />} label="Só por km" />
       </Stack>
 
       {q.isError ? <Alert severity="error">{apiErrorMessage(q.error, 'Erro ao carregar preventivas.')}</Alert> : null}
@@ -152,6 +159,18 @@ export function CrmPreventivasPage() {
           </TableBody>
         </Table>
       </Box>
+      <TablePagination
+        component="div"
+        data-testid="preventivas-paginacao"
+        count={q.data?.meta.total ?? 0}
+        page={page}
+        rowsPerPage={pageSize}
+        rowsPerPageOptions={[20, 50, 100, 200]}
+        onPageChange={(_e, p) => setPage(p)}
+        onRowsPerPageChange={(e) => { setPageSize(Number(e.target.value)); setPage(0); }}
+        labelRowsPerPage="Por página"
+        labelDisplayedRows={({ from, to, count }) => `${from}–${to} de ${count}`}
+      />
       <AgendarPreventivaDialog preventiva={agendando} onClose={() => setAgendando(null)} />
     </Box>
   );

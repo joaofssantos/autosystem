@@ -17,6 +17,7 @@ export const EnviarMensagemBodySchema = z.object({
 
 export const ListarInteracoesQuerySchema = PaginationSchema.extend({
   clienteId: z.string().uuid().optional(),
+  tipo: z.enum(['LEMBRETE', 'ORCAMENTO', 'OS_ENTREGUE', 'ANIVERSARIO', 'MANUAL', 'PREVENTIVA', 'COBRANCA']).optional(),
   de: z.string().datetime().optional(),
   ate: z.string().datetime().optional(),
 });
@@ -30,4 +31,8 @@ export const AtualizarConfigBodySchema = z.object({
   kmAntecedencia: z.coerce.number().int().positive().optional(),
   diasAntecedenciaPreventiva: z.coerce.number().int().min(1).max(365).optional(),
   mensagemPreventiva: z.string().min(1).max(500).optional(),
+  mensagemCobranca: z.string().min(1).max(500).optional(),
+  diasEntreCobrancas: z.coerce.number().int().min(1).max(90).optional(),
+  cobrancaAutomatica: z.boolean().optional(),
+  diasAtrasoMinimo: z.coerce.number().int().min(0).max(365).optional(),
 });

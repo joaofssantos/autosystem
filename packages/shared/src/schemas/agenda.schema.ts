@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { KM_MAX } from './preventiva.schema.js';
+
 /** ATRASADO não é situação: é derivado (ABERTO com início no passado). */
 export const SituacaoAgendamentoSchema = z.enum(['ABERTO', 'REALIZADO', 'CANCELADO']);
 export type SituacaoAgendamento = z.infer<typeof SituacaoAgendamentoSchema>;
@@ -38,7 +40,7 @@ export type AtualizarAgendamento = z.infer<typeof AtualizarAgendamentoSchema>;
 export const SituacaoAgendamentoBodySchema = z.object({ situacao: SituacaoAgendamentoSchema });
 
 export const AbrirOsAgendamentoSchema = z.object({
-  kmEntrada: z.number().int().min(0),
+  kmEntrada: z.number().int().min(0).max(KM_MAX, 'Quilometragem acima do limite (9.999.999)'),
   veiculoId: z.string().uuid().optional(),
 });
 export type AbrirOsAgendamento = z.infer<typeof AbrirOsAgendamentoSchema>;
