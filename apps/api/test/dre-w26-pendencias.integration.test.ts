@@ -80,14 +80,14 @@ afterAll(async () => {
 });
 
 describe('K1 — seed marca Fornecedor e Impostos por chave estável', () => {
-  it('tenant novo: as duas categorias padrão têm a chave e grupo do DRE nulo', async () => {
+  it('tenant novo: as duas categorias padrão têm a chave e grupo do DRE operacional', async () => {
     const db = await prisma(T1);
     const f = await db.categoriaFinanceira.findUnique({ where: { id: fornecedor } });
     const i = await db.categoriaFinanceira.findUnique({ where: { id: impostos } });
     expect(f?.chaveSistema).toBe('FORNECEDOR_PECAS');
-    expect(f?.grupoDre).toBeNull();
+    expect(f?.grupoDre).toBe('OPERACIONAL');
     expect(i?.chaveSistema).toBe('IMPOSTOS');
-    expect(i?.grupoDre).toBeNull();
+    expect(i?.grupoDre).toBe('OPERACIONAL');
   });
 
   it('o seed não marca nem desmarca nada em tenant que já tem categorias (preserva a escolha do dono)', async () => {

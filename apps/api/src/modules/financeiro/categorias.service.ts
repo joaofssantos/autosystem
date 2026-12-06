@@ -28,6 +28,8 @@ function dto(c: CategoriaFinanceira): CategoriaFinanceiraDTO {
   };
 }
 
+const ROTULO_MARCA: Record<string, string> = { COMISSAO_FUNCIONARIO: 'Comissões', FORNECEDOR_PECAS: 'Compra de peças', IMPOSTOS: 'Impostos' };
+
 export class CategoriasService {
   constructor(private prisma: PrismaClient) {}
 
@@ -129,6 +131,10 @@ export class CategoriasService {
   async definirMarca(id: string, chave: string, marcada: boolean, userId: string) {
     const atual = await this.buscar(id);
     if (marcada && atual.tipo !== 'DESPESA') throw new BusinessRuleError('Só categoria de despesa pode receber esta marcação');
+    // Uma categoria carrega uma marca só: trocar de uma para outra em silêncio mudaria o DRE sem o dono perceber.
+    if (marcada && atual.chaveSistema && atual.chaveSistema !== chave) {
+      throw new BusinessRuleError(`Esta categoria já está marcada como ${ROTULO_MARCA[atual.chaveSistema] ?? atual.chaveSistema}; desmarque antes`);
+    }
     const c = await this.prisma.$transaction(async (tx) => {
       // J1 (W2-7): duas marcações opostas e simultâneas travavam as linhas em ordens inversas (deadlock 40P01 → 500).
       // O lock consultivo da transação serializa as trocas de marca; a ordem das linhas deixa de importar.

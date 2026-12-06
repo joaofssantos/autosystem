@@ -109,8 +109,17 @@ export class DreService {
             });
           }
           const impostosPagos = await this.somaCompetenciaPorChave(tx, CHAVE_IMPOSTOS, dia0, dia1);
+          // Conservador (nunca superestimar o lucro): o pago só sai quando AS DUAS alíquotas cobrem o imposto estimado.
+          const umaSo = (aliqServ === null) !== (aliqPecas === null);
+          if (umaSo) {
+            avisos.push({
+              codigo: 'ALIQUOTA_UMA_SO',
+              mensagem: 'Configure as duas alíquotas: com apenas uma, o imposto pago entra junto com o estimado e pode estar contado em dobro.',
+              link: '/configuracoes?aba=operacional',
+            });
+          }
           if (impostosPagos.gt(0)) {
-            if (aliqServ !== null || aliqPecas !== null) {
+            if (aliqServ !== null && aliqPecas !== null) {
               avisos.push({
                 codigo: 'IMPOSTOS_FORA',
                 mensagem: `${brl(impostosPagos)} em contas da categoria de impostos ficam fora das despesas: o imposto estimado pela alíquota já cobre.`,
@@ -207,7 +216,7 @@ export class DreService {
         add(mk('resultado', 'Resultado do exercício', 'total', resultado, 0));
 
         // ---------- Avisos de categorias ----------
-        const semGrupo = await this.categoriasSemGrupo(tx, q.regime === 'competencia');
+        const semGrupo = await this.categoriasSemGrupo(tx);
         if (semGrupo > 0) {
           avisos.unshift({
             codigo: 'CATEGORIAS_SEM_GRUPO',
@@ -309,7 +318,7 @@ export class DreService {
        WHERE t.situacao <> 'CANCELADO'
          AND (c.chave_sistema IS NULL OR c.chave_sistema NOT IN (${Prisma.join([CHAVE_COMISSAO, CHAVE_FORNECEDOR_PECAS, CHAVE_IMPOSTOS])}))
          AND t.data_competencia BETWEEN ${dia0}::date AND ${dia1}::date
-       GROUP BY c.id, c.titulo, c.grupo_dre
+       GROUP BY c.id, c.titulo, c.grupo_dre, c.chave_sistema
        ORDER BY c.titulo, c.id`);
     return rows.map((r) => ({ id: r.id, titulo: r.titulo, grupo: r.grupo, tipo: 'DESPESA', valor: dec(r.total.toString()) }));
   }
@@ -352,14 +361,16 @@ export class DreService {
   /** Contas pagas no mês (baixas não estornadas, valor + ajuste), por categoria; a de comissões vira CS. */
   private async despesasCaixa(tx: Tx, dia0: string, dia1: string): Promise<CategoriaValor[]> {
     const rows = await tx.$queryRaw<Array<{ id: string; titulo: string; grupo: GrupoDre | null; total: D }>>(Prisma.sql`
-      SELECT c.id, c.titulo, c.grupo_dre::text AS grupo, SUM(b.valor + b.ajuste) AS total
+      SELECT c.id, c.titulo,
+             COALESCE(c.grupo_dre::text, CASE WHEN c.chave_sistema IN (${CHAVE_FORNECEDOR_PECAS}, ${CHAVE_IMPOSTOS}) THEN 'OPERACIONAL' END) AS grupo,
+             SUM(b.valor + b.ajuste) AS total
         FROM baixas_pagar b
         JOIN titulos_pagar t ON t.id = b.titulo_id
         JOIN categorias_financeiras c ON c.id = t.categoria_id
        WHERE b.estornada_em IS NULL
          AND c.chave_sistema IS DISTINCT FROM ${CHAVE_COMISSAO}
          AND b.data_pagamento BETWEEN ${dia0}::date AND ${dia1}::date
-       GROUP BY c.id, c.titulo, c.grupo_dre
+       GROUP BY c.id, c.titulo, c.grupo_dre, c.chave_sistema
        ORDER BY c.titulo, c.id`);
     return rows.map((r) => ({ id: r.id, titulo: r.titulo, grupo: r.grupo, tipo: 'DESPESA', valor: dec(r.total.toString()) }));
   }
@@ -378,9 +389,10 @@ export class DreService {
   // ---------- Cadastro ----------
 
   /** Categorias de despesa e receita (não excluídas, exceto a de comissões) sem grupo do DRE. */
-  private async categoriasSemGrupo(tx: Tx, competencia: boolean): Promise<number> {
-    // Em competência as marcadas de compra de peças e impostos não dependem de grupo (K1): fora da contagem.
-    const ignorar = competencia ? [CHAVE_COMISSAO, CHAVE_FORNECEDOR_PECAS, CHAVE_IMPOSTOS] : [CHAVE_COMISSAO];
+  private async categoriasSemGrupo(tx: Tx): Promise<number> {
+    // As marcadas de compra de peças e impostos não dependem de grupo (K1): em competência a marca decide e no caixa
+    // valem como operacional. Fora da contagem nos dois regimes.
+    const ignorar = [CHAVE_COMISSAO, CHAVE_FORNECEDOR_PECAS, CHAVE_IMPOSTOS];
     const [r] = await tx.$queryRaw<Array<{ n: bigint }>>(Prisma.sql`
       SELECT COUNT(*) AS n FROM categorias_financeiras
        WHERE deleted_at IS NULL AND grupo_dre IS NULL AND (chave_sistema IS NULL OR chave_sistema NOT IN (${Prisma.join(ignorar)}))`);

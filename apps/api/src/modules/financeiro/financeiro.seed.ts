@@ -94,8 +94,9 @@ export async function seedFinanceiroPadrao(prisma: PrismaClient, createdBy = 'se
     if (existente) continue;
     const chave = tenantNovo ? CHAVE_PADRAO[c.titulo] : undefined;
     // Grupo do DRE (W2-7): mesma regra conservadora do backfill (variável ou de custo → operacional); a administrativa é óbvia.
-    // Fornecedor e Impostos marcados (K1) ficam sem grupo: em competência o DRE os trata pela marcação.
-    const grupoDre = chave === CHAVE_FORNECEDOR_PECAS || chave === CHAVE_IMPOSTOS ? null : c.natureza === 'VARIAVEL' || c.tipoGasto === 'CUSTO' ? 'OPERACIONAL' : c.titulo === 'Despesa administrativa' ? 'ADMINISTRATIVA' : null;
+    // Fornecedor e Impostos (K1) também nascem OPERACIONAL, como no legado: em competência a marca já os exclui pela chave,
+    // e no caixa eles entram como custo (sem grupo cairiam em "Sem classificação" e gerariam aviso já no tenant novo).
+    const grupoDre = c.natureza === 'VARIAVEL' || c.tipoGasto === 'CUSTO' ? 'OPERACIONAL' : c.titulo === 'Despesa administrativa' ? 'ADMINISTRATIVA' : null;
     await prisma.categoriaFinanceira.create({
       data: { ...c, tipo: 'DESPESA', grupoDre, createdBy, ...(chave ? { chaveSistema: chave } : {}) },
     });

@@ -108,14 +108,28 @@ function Painel({ d }: { d: DesempenhoDTO }) {
 }
 
 export function DesempenhoPage() {
+  const podeVer = useCan('custo:ver'); // a mesma permissão da API: sem ela, nem consulta (evita o alerta de erro 403)
   const podeEditar = useCan('config:indicadores');
   const mesCorrente = mesAtualSP();
   const mesMax = somaMes(mesCorrente, 1);
   const [mes, setMes] = useState(mesCorrente);
   const [editando, setEditando] = useState(false);
   const mesValido = /^\d{4}-\d{2}$/.test(mes) && mes <= mesMax;
-  const q = useDesempenho(mesValido ? mes : mesCorrente);
+  const q = useDesempenho(mesValido ? mes : mesCorrente, podeVer);
   const d = q.data;
+
+  if (!podeVer) {
+    return (
+      <Stack spacing={2} data-testid="desempenho-page">
+        <Typography variant="h5" fontWeight={900}>
+          Desempenho
+        </Typography>
+        <Alert severity="info" data-testid="desempenho-sem-permissao">
+          Você não tem permissão para ver o desempenho do mês. Fale com o dono da oficina se precisar deste acesso.
+        </Alert>
+      </Stack>
+    );
+  }
 
   return (
     <Stack spacing={2} data-testid="desempenho-page">

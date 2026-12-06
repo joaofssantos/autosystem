@@ -127,4 +127,35 @@ test.describe('Desempenho do mês e calendário de dias úteis', () => {
     await expect(page.getByTestId('categoria-marca-FORNECEDOR_PECAS').first()).toBeVisible();
     await expect(page.getByTestId('categoria-marca-IMPOSTOS').first()).toBeVisible();
   });
+
+  test('configurações a 1280 px: as ações da categoria cabem na tela, sem rolagem horizontal', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/configuracoes?aba=financeiro');
+    const linha = page.getByTestId('categoria-row').filter({ has: page.getByTestId('categoria-fornecedor-chip') }).first();
+    await expect(linha).toBeVisible();
+    const sobra = await page.getByTestId('categorias-scroll').evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(sobra).toBeLessThanOrEqual(0);
+    // uma categoria sem marca mostra as três marcas e o último ícone continua dentro da janela
+    const livre = page.getByTestId('categoria-row').filter({ hasText: 'Despesa administrativa' }).first();
+    await expect(livre.getByTestId('categoria-comissao')).toBeVisible();
+    const caixa = await livre.getByTestId('categoria-remover').boundingBox();
+    expect(caixa!.x + caixa!.width).toBeLessThanOrEqual(1280);
+    await page.screenshot({ path: `${SHOTS}/27-categorias-1280.png` });
+  });
+
+  test('configurações: a categoria com uma marca não oferece o botão de outra marca', async ({ page }) => {
+    await page.goto('/configuracoes?aba=financeiro');
+    const fornecedor = page.getByTestId('categoria-row').filter({ has: page.getByTestId('categoria-fornecedor-chip') }).first();
+    await expect(fornecedor.getByTestId('categoria-marca-FORNECEDOR_PECAS')).toBeVisible();
+    await expect(fornecedor.getByTestId('categoria-marca-IMPOSTOS')).toHaveCount(0);
+    await expect(fornecedor.getByTestId('categoria-comissao')).toHaveCount(0);
+  });
+
+  test('mecânico abrindo /relatorios/desempenho pela URL vê a tela amigável de sem permissão, não o erro 403', async ({ page }) => {
+    await page.evaluate(() => localStorage.setItem('dev-role', 'mechanic'));
+    await page.goto('/relatorios/desempenho');
+    await expect(page.getByTestId('desempenho-sem-permissao')).toContainText('não tem permissão');
+    await expect(page.getByTestId('desempenho-painel')).toHaveCount(0);
+    await expect(page.getByRole('alert').filter({ hasText: 'Erro ao carregar' })).toHaveCount(0);
+  });
 });

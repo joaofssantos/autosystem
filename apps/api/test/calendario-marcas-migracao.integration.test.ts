@@ -122,3 +122,19 @@ describe('K1: ambiguidade → ninguém é marcado', () => {
     expect(m.get(t.ids.get('imp')!)).toBe('COMISSAO_FUNCIONARIO'); // já tinha outra marca: preservada
   }, 240000);
 });
+
+describe('K1: só categoria ATIVA (e não excluída) é marcada', () => {
+  it('"Impostos" inativa e única não é marcada; "Fornecedor" inativa + "Fornecédor" ativa → só a ativa recebe a marca', async () => {
+    const t = await tenantAntigo([
+      ['imp-inativa', 'Impostos', null],
+      ['forn-inativa', 'Fornecedor', null],
+      ['forn-ativa', 'Fornecédor', null],
+    ]);
+    await t.d.$executeRawUnsafe(`UPDATE categorias_financeiras SET ativa = false WHERE id IN ($1, $2)`, t.ids.get('imp-inativa'), t.ids.get('forn-inativa'));
+    migrar(t.schema);
+    const m = await chaves(t.d);
+    expect(m.get(t.ids.get('imp-inativa')!)).toBeNull();
+    expect(m.get(t.ids.get('forn-inativa')!)).toBeNull();
+    expect(m.get(t.ids.get('forn-ativa')!)).toBe('FORNECEDOR_PECAS');
+  }, 240000);
+});
