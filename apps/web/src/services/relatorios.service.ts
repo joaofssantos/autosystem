@@ -36,24 +36,6 @@ export async function financeiro(params: FinanceiroParams) {
   return res.data;
 }
 
-export type DreParams = PeriodoParams;
-export type DreData = {
-  brutoPecas: number;
-  /** Venda de balcão (W1-11). */
-  brutoVendas: number;
-  brutoMaoObra: number;
-  receitaLiquida: number;
-  descontosConcedidos: number;
-  custoMercadorias: number;
-  lucroBruto: number;
-  margemPercent: number;
-};
-
-export async function dre(params: DreParams) {
-  const res = await api.get<ApiItemResponse<DreData>>('/api/v1/relatorios/dre', { params });
-  return res.data;
-}
-
 export type EstoqueRelatorioParams = PeriodoParams & { categoria?: string };
 export type EstoqueGiroRow = {
   id: string;

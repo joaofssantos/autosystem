@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DiaSchema, LimiteDescontoPctSchema, MetaLucroEquipeSchema, MetodoPrecoSchema } from '@oficina/shared';
+import { AliquotaSchema, DiaSchema, LimiteDescontoPctSchema, MetaLucroEquipeSchema, MetodoPrecoSchema } from '@oficina/shared';
 
 export const AtualizarConfiguracaoBodySchema = z.object({
   nomeOficina: z.string().min(1).optional(),
@@ -32,6 +32,9 @@ export const AtualizarConfiguracaoBodySchema = z.object({
   // W2-5: início da apuração (AAAA-MM-DD) e meta de lucro da equipe (%, 0 ≤ x < 100); null limpa.
   inicioApuracao: DiaSchema.nullable().optional(),
   metaLucroEquipe: MetaLucroEquipeSchema,
+  // W2-7: alíquotas estimadas de imposto do DRE (%, 0 ≤ x < 100); null limpa.
+  aliquotaServicos: AliquotaSchema,
+  aliquotaPecas: AliquotaSchema,
 });
 
 export const LogoBodySchema = z.object({

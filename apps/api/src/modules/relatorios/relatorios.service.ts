@@ -121,11 +121,15 @@ export class RelatoriosService {
           AND deleted_at IS NULL
       ),
       custo_pecas AS (
+        -- CMV pela data de faturamento/entrega da OS (J2), nunca pela da baixa de estoque; cancelada/excluída saem.
         SELECT COALESCE(SUM(m.custo * m.quantidade), 0) AS custo_mercadorias
         FROM movimentacoes_estoque m
+        JOIN ordens_servico o ON o.id = m.os_id
         WHERE m.tipo = 'SAIDA'
-          AND m.os_id IS NOT NULL
-          AND m.created_at BETWEEN ${de} AND ${ate}
+          AND (o.status = 'ENTREGUE' OR o.faturada_em IS NOT NULL)
+          AND o.status <> 'CANCELADA'
+          AND o.deleted_at IS NULL
+          AND COALESCE(o.faturada_em, o.entregue_em) BETWEEN ${de} AND ${ate}
       ),
       -- Regime de caixa: baixas de títulos (não estornadas) com data de pagamento no período.
       -- data_pagamento é data de calendário; o período é comparado pelas datas (UTC) de de/ate.
@@ -200,11 +204,15 @@ export class RelatoriosService {
           AND deleted_at IS NULL
       ),
       custo_pecas AS (
+        -- J2: CMV pela data de faturamento/entrega da OS; cancelada e excluída saem.
         SELECT COALESCE(SUM(m.custo * m.quantidade), 0) AS custo_total
         FROM movimentacoes_estoque m
+        JOIN ordens_servico o ON o.id = m.os_id
         WHERE m.tipo = 'SAIDA'
-          AND m.os_id IS NOT NULL
-          AND m.created_at BETWEEN ${de} AND ${ate}
+          AND (o.status = 'ENTREGUE' OR o.faturada_em IS NOT NULL)
+          AND o.status <> 'CANCELADA'
+          AND o.deleted_at IS NULL
+          AND COALESCE(o.faturada_em, o.entregue_em) BETWEEN ${de} AND ${ate}
       ),
       -- CMV da venda: saídas ligadas a venda FINALIZADA (a cancelada devolve o estoque e sai do CMV).
       custo_vendas AS (
@@ -213,7 +221,8 @@ export class RelatoriosService {
         JOIN vendas v ON v.id = m.venda_id
         WHERE m.tipo = 'SAIDA'
           AND v.situacao = 'FINALIZADA'
-          AND m.created_at BETWEEN ${de} AND ${ate}
+          AND v.deleted_at IS NULL
+          AND v.finalizada_em BETWEEN ${de} AND ${ate}
       )
       SELECT
         r.bruto_pecas,

@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { GrupoDreSchema, type GrupoDre } from './dre.schema.js';
+
 import {
   DataCalendarioSchema,
   STATUS_TITULO,
@@ -46,6 +48,8 @@ const CategoriaBase = z.object({
   tipo: z.enum(TIPOS_CATEGORIA),
   natureza: z.enum(NATUREZAS_GASTO).nullable().optional(),
   tipoGasto: z.enum(TIPOS_GASTO).nullable().optional(),
+  /** Grupo da categoria no DRE (W2-7); nulo = sem classificação. */
+  grupoDre: GrupoDreSchema.nullable().optional(),
   ativa: z.boolean().optional(),
 });
 
@@ -152,6 +156,7 @@ export type CategoriaFinanceiraDTO = {
   tipo: TipoCategoriaFinanceira;
   natureza: NaturezaGasto | null;
   tipoGasto: TipoGasto | null;
+  grupoDre: GrupoDre | null;
   ativa: boolean;
   /** É a categoria "de comissões" (no máximo uma; só o dono marca). */
   comissao: boolean;

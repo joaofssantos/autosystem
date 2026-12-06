@@ -24,6 +24,7 @@ import { useCan } from '../../lib/permissions.js';
 import { IntegracaoStatus } from './components/IntegracaoStatus.js';
 import { LogoUploader } from './components/LogoUploader.js';
 import { MetodoPrecoSection } from './components/MetodoPrecoSection.js';
+import { AliquotasConfigSection } from './components/AliquotasConfigSection.js';
 import { IndicadoresConfigSection } from './components/IndicadoresConfigSection.js';
 import { LimitesDescontoSection } from './components/LimitesDescontoSection.js';
 import { TemplateEditor } from './components/TemplateEditor.js';
@@ -68,7 +69,10 @@ export function ConfiguracoesPage() {
   const salvar = useAtualizarConfig();
   const testar = useTestarWhatsapp();
 
-  const [tab, setTab] = useState<TabKey>('oficina');
+  const [tab, setTab] = useState<TabKey>(() => {
+    const aba = new URLSearchParams(window.location.search).get('aba');
+    return aba === 'operacional' || aba === 'financeiro' ? aba : 'oficina';
+  });
   const [showWhatsKey, setShowWhatsKey] = useState(false);
   const [showPlacaKey, setShowPlacaKey] = useState(false);
 
@@ -238,6 +242,8 @@ export function ConfiguracoesPage() {
             <>
               <Divider />
               <IndicadoresConfigSection />
+              <Divider />
+              <AliquotasConfigSection />
             </>
           ) : null}
         </Stack>

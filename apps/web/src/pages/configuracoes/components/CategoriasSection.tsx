@@ -20,7 +20,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useState } from 'react';
-import type { CategoriaFinanceiraDTO, NaturezaGasto, TipoCategoriaFinanceira, TipoGasto } from '@oficina/shared';
+import { GRUPO_DRE_ROTULO, type CategoriaFinanceiraDTO, type GrupoDre, type NaturezaGasto, type TipoCategoriaFinanceira, type TipoGasto } from '@oficina/shared';
 
 import { ConfirmDialog } from '../../../components/ConfirmDialog.js';
 import {
@@ -55,13 +55,14 @@ function CategoriaDialog(props: { categoria: CategoriaFinanceiraDTO | null; toda
   const [natureza, setNatureza] = useState<NaturezaGasto>(categoria?.natureza ?? 'FIXA');
   const [tipoGasto, setTipoGasto] = useState<TipoGasto>(categoria?.tipoGasto ?? 'DESPESA');
   const [grupoPaiId, setGrupoPaiId] = useState(categoria?.grupoPaiId ?? '');
+  const [grupoDre, setGrupoDre] = useState<GrupoDre | ''>(categoria?.grupoDre ?? '');
   const [erro, setErro] = useState<string | null>(null);
   const busy = criar.isPending || atualizar.isPending;
   const despesa = tipo === 'DESPESA';
 
   const salvar = async () => {
     setErro(null);
-    const body = { titulo: titulo.trim(), cor, grupoPaiId: grupoPaiId || null, ...(despesa ? { natureza, tipoGasto } : {}) };
+    const body = { titulo: titulo.trim(), cor, grupoPaiId: grupoPaiId || null, grupoDre: grupoDre || null, ...(despesa ? { natureza, tipoGasto } : {}) };
     try {
       if (categoria) await atualizar.mutateAsync({ id: categoria.id, data: body });
       else await criar.mutateAsync({ ...body, tipo });
@@ -92,6 +93,10 @@ function CategoriaDialog(props: { categoria: CategoriaFinanceiraDTO | null; toda
               </TextField>
             </Stack>
           ) : null}
+          <TextField select label="Grupo no DRE" value={grupoDre} onChange={(e) => setGrupoDre(e.target.value as GrupoDre | '')} inputProps={{ 'data-testid': 'categoria-grupo-dre' }} data-testid="categoria-grupo-dre-campo" helperText="Sem grupo, a categoria entra em &quot;Sem classificação&quot;.">
+            <MenuItem value="">Sem grupo</MenuItem>
+            {opcoes(GRUPO_DRE_ROTULO)}
+          </TextField>
           <TextField select label="Grupo (opcional)" value={grupoPaiId} onChange={(e) => setGrupoPaiId(e.target.value)}>
             <MenuItem value="">Sem grupo</MenuItem>
             {props.todas
@@ -158,6 +163,7 @@ export function CategoriasSection(props: { canConfig: boolean }) {
               <TableCell>Tipo</TableCell>
               <TableCell>Classificação</TableCell>
               <TableCell>Grupo</TableCell>
+              <TableCell>Grupo no DRE</TableCell>
               <TableCell>Status</TableCell>
               {props.canConfig ? <TableCell align="right">Ações</TableCell> : null}
             </TableRow>
@@ -172,6 +178,7 @@ export function CategoriasSection(props: { canConfig: boolean }) {
                 <TableCell>{TIPO[c.tipo]}</TableCell>
                 <TableCell>{c.natureza && c.tipoGasto ? `${GASTO[c.tipoGasto]} · ${NATUREZA[c.natureza].toLowerCase()}` : '—'}</TableCell>
                 <TableCell>{rows.find((p) => p.id === c.grupoPaiId)?.titulo ?? '—'}</TableCell>
+                <TableCell data-testid="categoria-grupo-dre-valor">{c.grupoDre ? GRUPO_DRE_ROTULO[c.grupoDre] : <Chip size="small" color="warning" label="Sem grupo" />}</TableCell>
                 <TableCell>
                   {c.ativa ? <Chip size="small" color="success" label="Ativa" /> : <Chip size="small" label="Inativa" />}
                   {c.comissao ? <Chip size="small" color="info" label="Comissões" sx={{ ml: 0.5 }} data-testid="categoria-comissao-chip" /> : null}

@@ -8,7 +8,7 @@ import { authMiddleware, requirePermission, tenantMiddleware } from '../../middl
 import { ConfiguracaoService, mascararSegredos } from './configuracoes.service.js';
 import { AtualizarConfiguracaoBodySchema, LogoBodySchema } from './configuracoes.schema.js';
 
-const CAMPOS_INDICADORES: ReadonlySet<string> = new Set(['inicioApuracao', 'metaLucroEquipe']);
+const CAMPOS_INDICADORES: ReadonlySet<string> = new Set(['inicioApuracao', 'metaLucroEquipe', 'aliquotaServicos', 'aliquotaPecas']);
 
 const podeVerSegredos = (role: Parameters<typeof hasPermission>[0]) => hasPermission(role, 'config:segredos');
 
@@ -28,7 +28,7 @@ export async function configuracoesRoutes(app: FastifyInstance) {
     { preHandler: [authMiddleware, tenantMiddleware, requirePermission('config:indicadores')] },
     async (req) => {
       const body = AtualizarConfiguracaoBodySchema.parse(req.body);
-      // Gerente só altera meta de lucro e início da apuração; o restante continua exclusivo do dono.
+      // Gerente só altera meta de lucro, início da apuração e alíquotas do DRE; o restante continua exclusivo do dono.
       if (!hasPermission(req.user!.role, 'config:write')) {
         const fora = Object.keys(body).filter((k) => !CAMPOS_INDICADORES.has(k));
         if (fora.length) throw new ForbiddenError('Sem permissão para esta ação');

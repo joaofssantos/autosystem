@@ -33,6 +33,9 @@ export type Configuracao = {
   inicioApuracao?: string | null;
   /** % de lucro desejado (0 ≤ x < 100). */
   metaLucroEquipe?: string | number | null;
+  /** Alíquotas estimadas de imposto do DRE, em % (0 ≤ x < 100). */
+  aliquotaServicos?: string | number | null;
+  aliquotaPecas?: string | number | null;
   updatedAt?: string;
 };
 
