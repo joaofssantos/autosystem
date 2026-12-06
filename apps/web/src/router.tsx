@@ -88,6 +88,7 @@ export const router = createBrowserRouter([
       { path: 'relatorios/desempenho', element: lazyPage(() => import('./pages/relatorios/DesempenhoPage.js').then((m) => ({ default: m.DesempenhoPage }))) },
       { path: 'relatorios/indicadores', element: lazyPage(() => import('./pages/relatorios/IndicadoresPage.js').then((m) => ({ default: m.IndicadoresPage }))) },
       { path: 'relatorios/produtividade', element: lazyPage(() => import('./pages/relatorios/ProdutividadePage.js').then((m) => ({ default: m.ProdutividadePage }))) },
+      { path: 'relatorios/faturamento-por-tipo', element: lazyPage(() => import('./pages/relatorios/FaturamentoPorTipoPage.js').then((m) => ({ default: m.FaturamentoPorTipoPage }))) },
       { path: 'relatorios/financeiro', element: lazyPage(() => import('./pages/relatorios/FinanceiroPage.js').then((m) => ({ default: m.FinanceiroPage }))) },
       { path: 'relatorios/estoque', element: lazyPage(() => import('./pages/relatorios/EstoquePage.js').then((m) => ({ default: m.EstoquePage }))) },
       { path: 'relatorios/clientes', element: lazyPage(() => import('./pages/relatorios/ClientesRelatorioPage.js').then((m) => ({ default: m.ClientesRelatorioPage }))) },

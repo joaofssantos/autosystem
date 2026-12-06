@@ -25,6 +25,11 @@ export const ListarOsQuerySchema = PaginationSchema.extend({
     .optional(),
   /** W3-B: filtra por tipo; `sem-tipo` = OS sem tipo. */
   tipoOsId: z.union([z.string().uuid(), z.literal('sem-tipo')]).optional(),
+  /** W3-B: fila do pátio — só OS em andamento sem vaga alocada (a ordem já põe as prioritárias primeiro). */
+  semVaga: z
+    .enum(['true', 'false'])
+    .transform((v) => v === 'true')
+    .optional(),
   /** W3-B: busca por controle interno / número da OS. */
   search: z.string().trim().max(60).optional(),
 });

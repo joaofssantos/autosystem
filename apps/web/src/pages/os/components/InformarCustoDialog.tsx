@@ -10,7 +10,13 @@ import type { OsItemRow } from '../../../services/os.service.js';
 export function InformarCustoDialog(props: { open: boolean; onClose: () => void; osId: string; item: OsItemRow }) {
   const informar = useInformarCustoItem();
   const fornecedoresQuery = useFornecedores({ page: 1, pageSize: 200, ativo: true });
-  const fornecedores = (fornecedoresQuery.data?.data ?? []).filter((f) => f.ativo !== false);
+  const ativos = (fornecedoresQuery.data?.data ?? []).filter((f) => f.ativo !== false);
+  // N2 (W3-A): o fornecedor já gravado continua aparecendo mesmo inativo ("(inativo)"): dá para mantê-lo, trocar ou limpar.
+  const gravado = props.item.fornecedor ?? null;
+  const gravadoInativo = gravado !== null && !ativos.some((f) => f.id === gravado.id);
+  const fornecedores: Array<{ id: string; nome: string; inativo?: boolean }> = gravadoInativo
+    ? [{ id: gravado!.id, nome: gravado!.nome, inativo: true }, ...ativos]
+    : ativos;
   const [custo, setCusto] = useState('');
   const [fornecedorId, setFornecedorId] = useState<string | null>(props.item.fornecedor?.id ?? null);
 
@@ -44,7 +50,7 @@ export function InformarCustoDialog(props: { open: boolean; onClose: () => void;
           />
           <Autocomplete
             options={fornecedores}
-            getOptionLabel={(f) => f.nome}
+            getOptionLabel={(f) => (f.inativo ? `${f.nome} (inativo)` : f.nome)}
             value={fornecedores.find((f) => f.id === fornecedorId) ?? null}
             onChange={(_, f) => setFornecedorId(f?.id ?? null)}
             renderInput={(params) => <TextField {...params} label="Fornecedor (opcional)" />}

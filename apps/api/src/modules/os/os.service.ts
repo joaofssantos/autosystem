@@ -131,6 +131,9 @@ export class OsService {
       ...(params.clienteId ? { clienteId: params.clienteId } : {}),
       ...(params.veiculoId ? { veiculoId: params.veiculoId } : {}),
       ...(params.prioridade ? { prioridade: true } : {}),
+      ...(params.semVaga
+        ? { status: params.status ?? { notIn: ['ENTREGUE', 'CANCELADA'] as StatusOs[] }, alocacoes: { none: { ativa: true } } }
+        : {}),
       ...(params.tipoOsId ? { tipoOsId: params.tipoOsId === 'sem-tipo' ? null : params.tipoOsId } : {}),
       ...(params.search
         ? {

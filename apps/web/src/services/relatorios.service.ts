@@ -1,4 +1,4 @@
-import type { ApiItemResponse, ApiMutationResponse } from '@oficina/shared';
+import type { ApiItemResponse, ApiMutationResponse, FaturamentoPorTipoDTO } from '@oficina/shared';
 import { api } from '../lib/api.js';
 
 export type PeriodoParams = { de: string; ate: string };
@@ -70,7 +70,13 @@ export async function historicoVeiculo(veiculoId: string) {
   return res.data;
 }
 
-export type ExportTipo = 'produtividade' | 'financeiro' | 'dre' | 'estoque' | 'clientes' | 'veiculo';
+/** W3-B: faturamento por tipo de OS (sem custo/margem). */
+export async function faturamentoPorTipo(params: PeriodoParams) {
+  const res = await api.get<ApiItemResponse<FaturamentoPorTipoDTO>>('/api/v1/relatorios/faturamento-por-tipo', { params });
+  return res.data;
+}
+
+export type ExportTipo = 'produtividade' | 'financeiro' | 'dre' | 'estoque' | 'clientes' | 'veiculo' | 'faturamento-tipo';
 export type ExportStatus = { status: 'pending' | 'done'; url?: string };
 
 export async function exportarRelatorio(body: { tipo: ExportTipo; filtros: Record<string, unknown>; formato?: 'csv' | 'pdf' }) {

@@ -1,10 +1,11 @@
 import { Add } from '@mui/icons-material';
-import { Alert, Box, Button, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, FormControlLabel, MenuItem, Stack, Switch, Tab, Tabs, TextField, Typography } from '@mui/material';
 import { DataGrid, type GridColDef } from '@mui/x-data-grid';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 
 import { useOsList } from '../../hooks/useOs.js';
+import { useTiposOsOpcoes } from '../../hooks/useTiposOs.js';
 import type { OsRow, StatusOs } from '../../services/os.service.js';
 import { OsStatusBadge } from './components/OsStatusBadge.js';
 import { OsFaturadaChip } from './components/OsFaturadaChip.js';
@@ -36,12 +37,45 @@ export function OsListPage() {
   const [pageSize, setPageSize] = useState(20);
   const [search, setSearch] = useState('');
 
+  const [soPrioritarias, setSoPrioritarias] = useState(false);
+  const [tipoFiltro, setTipoFiltro] = useState('');
+  const [buscaAplicada, setBuscaAplicada] = useState('');
+  const tiposQuery = useTiposOsOpcoes();
+
+  // Busca por controle interno / número: espera o usuário parar de digitar.
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      setBuscaAplicada(search.trim());
+      setPage(0);
+    }, 300);
+    return () => window.clearTimeout(t);
+  }, [search]);
+
   const status = statusTabs[tab]?.value ?? 'ALL';
-  const query = useOsList({ page: page + 1, pageSize, status: status === 'ALL' ? undefined : status });
+  const query = useOsList({
+    page: page + 1,
+    pageSize,
+    status: status === 'ALL' ? undefined : status,
+    ...(soPrioritarias ? { prioridade: true } : {}),
+    ...(tipoFiltro ? { tipoOsId: tipoFiltro } : {}),
+    ...(buscaAplicada ? { search: buscaAplicada } : {}),
+  });
 
   const cols = useMemo<GridColDef<OsRow>[]>(
     () => [
-      { field: 'numero', headerName: 'Número', width: 120 },
+      {
+        field: 'numero',
+        headerName: 'Número',
+        width: 190,
+        renderCell: (p) => (
+          <Stack direction="row" spacing={0.75} alignItems="center">
+            <span>{p.row.numero}</span>
+            {p.row.prioridade ? <Chip size="small" color="error" label="Prioritária" data-testid="os-lista-prioritaria" /> : null}
+          </Stack>
+        ),
+      },
+      { field: 'tipo', headerName: 'Tipo', width: 150, renderCell: (p) => p.row.tipoOs?.nome ?? '' },
+      { field: 'controleInterno', headerName: 'Controle', width: 130, renderCell: (p) => p.row.controleInterno ?? '' },
       { field: 'status', headerName: 'Status', width: 180, renderCell: (p) => <OsStatusBadge status={p.row.status} /> },
       {
         field: 'faturadaEm',
@@ -74,16 +108,53 @@ export function OsListPage() {
     [],
   );
 
-  // search placeholder: backend ainda não tem search nesta rota (será evoluído); mantemos UI sem filtrar.
-  void search;
-
   return (
     <Box>
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'center' }} sx={{ mb: 1 }}>
         <Typography variant="h5" fontWeight={900} sx={{ flex: 1 }}>
           Ordens de Serviço
         </Typography>
-        <TextField size="small" label="Buscar" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <TextField
+          size="small"
+          label="Buscar (nº da OS ou controle interno)"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          inputProps={{ 'data-testid': 'os-busca' }}
+        />
+        <TextField
+          select
+          size="small"
+          label="Tipo"
+          value={tipoFiltro}
+          onChange={(e) => {
+            setTipoFiltro(e.target.value);
+            setPage(0);
+          }}
+          sx={{ minWidth: 160 }}
+          inputProps={{ 'data-testid': 'os-filtro-tipo' }}
+          SelectProps={{ native: false, displayEmpty: true }}
+        >
+          <MenuItem value="">Todos os tipos</MenuItem>
+          <MenuItem value="sem-tipo">Sem tipo</MenuItem>
+          {(tiposQuery.data?.data ?? []).map((t) => (
+            <MenuItem key={t.id} value={t.id}>
+              {t.nome}
+            </MenuItem>
+          ))}
+        </TextField>
+        <FormControlLabel
+          control={
+            <Switch
+              checked={soPrioritarias}
+              onChange={(e) => {
+                setSoPrioritarias(e.target.checked);
+                setPage(0);
+              }}
+              inputProps={{ 'aria-label': 'Só prioritárias', ...({ 'data-testid': 'os-filtro-prioridade' } as object) }}
+            />
+          }
+          label="Só prioritárias"
+        />
         <Button component={Link} to="/os/nova" startIcon={<Add />} variant="contained">
           Nova OS
         </Button>

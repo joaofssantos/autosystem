@@ -28,6 +28,7 @@ import { AliquotasConfigSection } from './components/AliquotasConfigSection.js';
 import { IndicadoresConfigSection } from './components/IndicadoresConfigSection.js';
 import { LimitesDescontoSection } from './components/LimitesDescontoSection.js';
 import { TemplateEditor } from './components/TemplateEditor.js';
+import { TiposOsSection } from './components/TiposOsSection.js';
 
 const ConfigSchema = z.object({
   nomeOficina: z.string().min(1),
@@ -54,7 +55,7 @@ const ConfigSchema = z.object({
 });
 
 type FormValues = z.infer<typeof ConfigSchema>;
-type TabKey = 'oficina' | 'operacional' | 'financeiro' | 'integracoes' | 'mensagens';
+type TabKey = 'oficina' | 'operacional' | 'tipos-os' | 'financeiro' | 'integracoes' | 'mensagens';
 
 function TabPanel(props: { value: TabKey; tab: TabKey; children: React.ReactNode }) {
   if (props.value !== props.tab) return null;
@@ -71,7 +72,7 @@ export function ConfiguracoesPage() {
 
   const [tab, setTab] = useState<TabKey>(() => {
     const aba = new URLSearchParams(window.location.search).get('aba');
-    return aba === 'operacional' || aba === 'financeiro' ? aba : 'oficina';
+    return aba === 'operacional' || aba === 'financeiro' || aba === 'tipos-os' ? aba : 'oficina';
   });
   const [showWhatsKey, setShowWhatsKey] = useState(false);
   const [showPlacaKey, setShowPlacaKey] = useState(false);
@@ -153,6 +154,7 @@ export function ConfiguracoesPage() {
       <Tabs value={tab} onChange={(_e, v: TabKey) => setTab(v)} variant="scrollable" scrollButtons="auto">
         <Tab value="oficina" label="Oficina" />
         <Tab value="operacional" label="Operacional" />
+        <Tab value="tipos-os" label="Tipos de OS" data-testid="tab-tipos-os" />
         {canFinanceiro ? <Tab value="financeiro" label="Financeiro" data-testid="tab-financeiro" /> : null}
         <Tab value="integracoes" label="Integrações" />
         <Tab value="mensagens" label="Mensagens" />
@@ -247,6 +249,10 @@ export function ConfiguracoesPage() {
             </>
           ) : null}
         </Stack>
+      </TabPanel>
+
+      <TabPanel value={tab} tab="tipos-os">
+        <TiposOsSection />
       </TabPanel>
 
       <TabPanel value={tab} tab="financeiro">

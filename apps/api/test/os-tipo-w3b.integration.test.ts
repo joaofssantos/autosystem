@@ -257,6 +257,20 @@ describe('pátio e portal', () => {
     expect(v.alocacaoAtiva?.prioridade).toBe(true);
   });
 
+  it('fila sem vaga: GET /os?semVaga=true lista só OS em andamento sem alocação ativa, prioritárias primeiro', async () => {
+    const vaga = await owner.call('/api/v1/patio/vagas', { codigo: `F${sufixo().slice(0, 4)}`, nome: 'Vaga fila', tipo: 'ELEVADOR' });
+    const normal = (await novaOs(owner)).id;
+    const prio = (await novaOs(owner, { prioridade: true })).id;
+    const comVaga = (await novaOs(owner, { vagaId: vaga.id })).id;
+    const cancelada = (await novaOs(owner)).id;
+    await owner.transitar(cancelada, 'CANCELADA', { motivo: 'teste' });
+    const fila = (json(await owner.raw('GET', '/api/v1/os?semVaga=true&pageSize=100')).data as Array<{ id: string }>).map((o) => o.id);
+    expect(fila).toEqual(expect.arrayContaining([prio, normal]));
+    expect(fila).not.toContain(comVaga);
+    expect(fila).not.toContain(cancelada);
+    expect(fila.indexOf(prio)).toBeLessThan(fila.indexOf(normal));
+  });
+
   it('portal (contrato): mostra tanque e tipo; NUNCA controle interno nem prioridade', async () => {
     const { signJwt } = await import('../src/modules/portal/portal.jwt.js');
     const t = await criarTipo(owner, `Portal ${RUN}`);

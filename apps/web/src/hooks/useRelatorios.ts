@@ -5,6 +5,7 @@ import {
   estoqueRelatorio,
   exportStatus,
   exportarRelatorio,
+  faturamentoPorTipo,
   financeiro,
   historicoVeiculo,
   produtividade,
@@ -63,3 +64,8 @@ export function useExportar() {
   });
 }
 
+
+/** W3-B: faturamento por tipo de OS. */
+export function useFaturamentoPorTipo(params: PeriodoParams) {
+  return useQuery({ queryKey: ['relatorios', 'faturamento-tipo', params] as const, queryFn: () => faturamentoPorTipo(params) });
+}

@@ -1,4 +1,4 @@
-import { Assessment, Groups, Speed, Receipt, Inventory2, Paid, QueryStats, TrendingUp } from '@mui/icons-material';
+import { Assessment, Category, Groups, Speed, Receipt, Inventory2, Paid, QueryStats, TrendingUp } from '@mui/icons-material';
 import { Box, Card, CardActionArea, CardContent, Grid, Stack, Typography } from '@mui/material';
 import { Link } from 'react-router-dom';
 
@@ -43,6 +43,26 @@ export function RelatoriosHubPage() {
                       <Typography fontWeight={900}>Financeiro</Typography>
                       <Typography variant="caption" color="text.secondary">
                         KPIs do período
+                      </Typography>
+                    </Box>
+                  </Stack>
+                </CardContent>
+              </CardActionArea>
+            </Card>
+          </Grid>
+        ) : null}
+
+        {canFinance ? (
+          <Grid item xs={12} md={4}>
+            <Card sx={{ borderRadius: 3 }}>
+              <CardActionArea component={Link} to="/relatorios/faturamento-por-tipo" data-testid="hub-faturamento-tipo">
+                <CardContent>
+                  <Stack direction="row" spacing={1.5} alignItems="center">
+                    <Category color="action" />
+                    <Box>
+                      <Typography fontWeight={900}>Faturamento por tipo de OS</Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        Quantidade e total por tipo no período
                       </Typography>
                     </Box>
                   </Stack>
