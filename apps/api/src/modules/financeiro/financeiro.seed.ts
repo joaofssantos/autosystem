@@ -27,6 +27,9 @@ const FORMAS: FormaPadrao[] = [
   { nome: 'Transferência', tipo: 'TRANSFERENCIA', conta: 'Conta Corrente', maxParcelas: 1, diasPrimeiroVencimento: 0, intervaloDias: 30, baixaAutomatica: true },
 ];
 
+/** Marcação estável da categoria cujas contas pagas não entram no CF dos indicadores (a comissão entra pela data de geração). */
+export const CHAVE_COMISSAO = 'COMISSAO_FUNCIONARIO';
+
 const CATEGORIAS = [
   { titulo: 'Custo fixo', cor: '#1565c0', natureza: 'FIXA', tipoGasto: 'CUSTO' },
   { titulo: 'Custo variável', cor: '#00897b', natureza: 'VARIAVEL', tipoGasto: 'CUSTO' },
@@ -75,7 +78,14 @@ export async function seedFinanceiroPadrao(prisma: PrismaClient, createdBy = 'se
     const existente = await prisma.categoriaFinanceira.findFirst({
       where: { titulo: { equals: c.titulo, mode: 'insensitive' } },
     });
-    if (!existente) await prisma.categoriaFinanceira.create({ data: { ...c, tipo: 'DESPESA', createdBy } });
+    const chaveSistema = c.titulo === 'Comissão funcionário' ? CHAVE_COMISSAO : undefined;
+    if (!existente) {
+      await prisma.categoriaFinanceira.create({ data: { ...c, tipo: 'DESPESA', createdBy, ...(chaveSistema ? { chaveSistema } : {}) } });
+    } else if (chaveSistema && !existente.chaveSistema && !existente.deletedAt) {
+      // Oficina anterior à marcação: marca a categoria existente, se ninguém já a tem.
+      const jaMarcada = await prisma.categoriaFinanceira.findUnique({ where: { chaveSistema } });
+      if (!jaMarcada) await prisma.categoriaFinanceira.update({ where: { id: existente.id }, data: { chaveSistema } });
+    }
   }
 
   return { contas: CONTAS.length, formas: FORMAS.length, formasCriadas: criadas };
