@@ -12,7 +12,7 @@ const WhatsappJobSchema = z.object({
   tipo: z.enum(['texto', 'template', 'documento']).default('texto'),
   clienteId: z.string().uuid().optional(),
   osId: z.string().uuid().optional(),
-  interacaoTipo: z.enum(['LEMBRETE', 'ORCAMENTO', 'OS_ENTREGUE', 'ANIVERSARIO', 'MANUAL']).default('MANUAL'),
+  interacaoTipo: z.enum(['LEMBRETE', 'ORCAMENTO', 'OS_ENTREGUE', 'ANIVERSARIO', 'PREVENTIVA', 'MANUAL']).default('MANUAL'),
   createdBy: z.string().optional(),
 });
 

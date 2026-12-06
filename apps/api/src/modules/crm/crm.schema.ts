@@ -28,4 +28,6 @@ export const AtualizarConfigBodySchema = z.object({
   mensagemAniversario: z.string().min(1).max(500).optional(),
   lembreteRevisao: z.boolean().optional(),
   kmAntecedencia: z.coerce.number().int().positive().optional(),
+  diasAntecedenciaPreventiva: z.coerce.number().int().min(1).max(365).optional(),
+  mensagemPreventiva: z.string().min(1).max(500).optional(),
 });

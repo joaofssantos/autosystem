@@ -1,0 +1,279 @@
+import { Prisma, type PrismaClient } from '@prisma/client';
+import {
+  type AgendarPreventiva,
+  type ListarPreventivasQuery,
+  type PreventivaDto,
+} from '@oficina/shared';
+
+import { BusinessRuleError, NotFoundError } from '../../lib/errors.js';
+import { addMeses, dataSP, deveLembrar, montarMensagemPreventiva, venceu } from './preventiva.regras.js';
+
+type Db = Prisma.TransactionClient | PrismaClient;
+type Quem = { id: string; role: string };
+
+const ABERTAS = ['PENDENTE', 'LEMBRADA'] as const;
+const VIVAS = ['PENDENTE', 'LEMBRADA', 'AGENDADA'] as const;
+
+const INCLUDE = {
+  cliente: { select: { id: true, nome: true, telefone: true, whatsapp: true } },
+  veiculo: { select: { id: true, placa: true, marca: true, modelo: true, km: true } },
+} satisfies Prisma.PreventivaInclude;
+
+type PreventivaComRelacoes = Prisma.PreventivaGetPayload<{ include: typeof INCLUDE }>;
+
+const dia = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
+
+function dto(p: PreventivaComRelacoes, hoje: string): PreventivaDto {
+  const dataPrevista = dia(p.dataPrevista);
+  return {
+    id: p.id,
+    situacao: p.situacao,
+    descricao: p.descricao,
+    dataPrevista,
+    kmPrevisto: p.kmPrevisto,
+    lembreteEnviadoEm: p.lembreteEnviadoEm ? p.lembreteEnviadoEm.toISOString() : null,
+    agendamentoId: p.agendamentoId,
+    ordemServicoId: p.ordemServicoId,
+    atrasada: (ABERTAS as readonly string[]).includes(p.situacao) && venceu({ dataPrevista, kmPrevisto: p.kmPrevisto }, hoje, p.veiculo.km),
+    semWhatsapp: !p.cliente.whatsapp,
+    cliente: p.cliente,
+    veiculo: p.veiculo,
+  };
+}
+
+export const rotuloVeiculo = (v: { marca: string; modelo: string; placa: string }) => `${v.marca} ${v.modelo} ${v.placa}`;
+
+async function configCrm(db: Db) {
+  return (await db.configuracaoCrm.findFirst()) ?? (await db.configuracaoCrm.create({ data: {} }));
+}
+
+async function travar(tx: Prisma.TransactionClient, id: string) {
+  await tx.$queryRaw`SELECT id FROM preventivas WHERE id = ${id} FOR UPDATE`;
+  const atual = await tx.preventiva.findFirst({ where: { id, deletedAt: null }, include: INCLUDE });
+  if (!atual) throw new NotFoundError('Preventiva não encontrada');
+  return atual;
+}
+
+/** Enfileira o lembrete no WhatsApp atual (noop sem chave). Devolve se enfileirou. */
+export async function enfileirarLembrete(
+  p: PreventivaComRelacoes,
+  config: { mensagemPreventiva: string },
+  tenantSchema: string,
+  createdBy?: string,
+) {
+  const { whatsappQueue } = await import('../../jobs/whatsapp.job.js');
+  const dataPrevista = dia(p.dataPrevista);
+  await whatsappQueue.add('enviar', {
+    tenantSchema,
+    para: p.cliente.whatsapp!,
+    mensagem: montarMensagemPreventiva(config.mensagemPreventiva, {
+      nome: p.cliente.nome,
+      veiculo: rotuloVeiculo(p.veiculo),
+      servico: p.descricao,
+      dataPrevista,
+      kmPrevisto: p.kmPrevisto,
+    }),
+    tipo: 'texto',
+    clienteId: p.cliente.id,
+    osId: p.ordemServicoId,
+    interacaoTipo: 'PREVENTIVA',
+    ...(createdBy ? { createdBy } : {}),
+  });
+}
+
+/**
+ * Na entrega da OS (mesma transação): marca como REALIZADA as preventivas anteriores do mesmo veículo
+ * para o mesmo produto/serviço (D-W110-4/7) e cria uma preventiva por item aprovado com validade
+ * (D-W110-3). Item reprovado, peça do cliente e item sem validade não geram. Idempotente (unique no item).
+ */
+export async function gerarPreventivasNaEntrega(
+  tx: Prisma.TransactionClient,
+  os: { id: string; clienteId: string; veiculoId: string },
+  entregueEm: Date,
+  kmSaida: number,
+  userId: string,
+) {
+  const itens = await tx.osItem.findMany({
+    where: { ordemServicoId: os.id, aprovado: true, OR: [{ produtoId: { not: null } }, { tipoServicoId: { not: null } }] },
+    include: { produto: true, tipoServico: true },
+    orderBy: { createdAt: 'asc' },
+  });
+  if (itens.length === 0) return;
+
+  // Mesmo produto/serviço feito de novo → o anterior foi cumprido (também a peça fornecida pelo cliente).
+  const produtoIds = [...new Set(itens.map((i) => i.produtoId).filter((x): x is string => !!x))];
+  const servicoIds = [...new Set(itens.map((i) => i.tipoServicoId).filter((x): x is string => !!x))];
+  await tx.preventiva.updateMany({
+    where: {
+      veiculoId: os.veiculoId,
+      deletedAt: null,
+      situacao: { in: [...VIVAS] },
+      ordemServicoId: { not: os.id },
+      OR: [{ produtoId: { in: produtoIds } }, { tipoServicoId: { in: servicoIds } }],
+    },
+    data: { situacao: 'REALIZADA', updatedBy: userId },
+  });
+
+  const base = dataSP(entregueEm);
+  const novas: Prisma.PreventivaCreateManyInput[] = [];
+  for (const i of itens) {
+    if (i.tipo === 'PECA' && i.fornecidoPeloCliente) continue;
+    const fonte = i.produto ?? i.tipoServico;
+    const meses = fonte?.validadeMeses ?? null;
+    const km = fonte?.validadeKm ?? null;
+    if (meses === null && km === null) continue;
+    novas.push({
+      clienteId: os.clienteId,
+      veiculoId: os.veiculoId,
+      ordemServicoId: os.id,
+      osItemId: i.id,
+      produtoId: i.produtoId,
+      tipoServicoId: i.tipoServicoId,
+      descricao: i.descricao,
+      dataPrevista: meses !== null ? new Date(`${addMeses(base, meses)}T00:00:00.000Z`) : null,
+      kmPrevisto: km !== null ? kmSaida + km : null,
+      createdBy: userId,
+    });
+  }
+  if (novas.length > 0) await tx.preventiva.createMany({ data: novas, skipDuplicates: true });
+}
+
+export class PreventivaService {
+  constructor(private prisma: PrismaClient) {}
+
+  async listar(q: ListarPreventivasQuery, agora = new Date()) {
+    const hoje = dataSP(agora);
+    const linhas = await this.prisma.preventiva.findMany({
+      where: {
+        deletedAt: null,
+        ...(q.situacao ? { situacao: q.situacao } : {}),
+        ...(q.de || q.ate
+          ? {
+              dataPrevista: {
+                ...(q.de ? { gte: new Date(`${q.de}T00:00:00.000Z`) } : {}),
+                ...(q.ate ? { lte: new Date(`${q.ate}T00:00:00.000Z`) } : {}),
+              },
+            }
+          : {}),
+      },
+      orderBy: [{ dataPrevista: { sort: 'asc', nulls: 'last' } }, { kmPrevisto: 'asc' }, { createdAt: 'asc' }],
+      take: 1000,
+      include: INCLUDE,
+    });
+    let data = linhas.map((l) => dto(l, hoje));
+    if (q.atrasadas !== undefined) data = data.filter((d) => d.atrasada === q.atrasadas);
+    return { data, meta: { total: data.length } };
+  }
+
+  async daOs(osId: string) {
+    const os = await this.prisma.ordemServico.findFirst({ where: { id: osId, deletedAt: null }, select: { id: true } });
+    if (!os) throw new NotFoundError('OS não encontrada');
+    const hoje = dataSP(new Date());
+    const linhas = await this.prisma.preventiva.findMany({
+      where: { ordemServicoId: osId, deletedAt: null },
+      orderBy: { createdAt: 'asc' },
+      include: INCLUDE,
+    });
+    return { data: linhas.map((l) => dto(l, hoje)) };
+  }
+
+  /** "Enviar lembrete agora": mesma fila do job; sem WhatsApp não há como enviar. */
+  async lembrar(id: string, quem: Quem, tenantSchema: string) {
+    const { anterior, atual } = await this.prisma.$transaction(async (tx) => {
+      const p = await travar(tx, id);
+      if (!(ABERTAS as readonly string[]).includes(p.situacao)) {
+        throw new BusinessRuleError('Só é possível lembrar preventivas pendentes ou já lembradas');
+      }
+      if (!p.cliente.whatsapp) throw new BusinessRuleError('Cliente sem WhatsApp cadastrado');
+      const atualizada = await tx.preventiva.update({
+        where: { id },
+        data: { situacao: 'LEMBRADA', lembreteEnviadoEm: new Date(), updatedBy: quem.id },
+        include: INCLUDE,
+      });
+      return { anterior: p, atual: atualizada };
+    });
+    try {
+      await enfileirarLembrete(atual, await configCrm(this.prisma), tenantSchema, quem.id);
+    } catch (e) {
+      await this.prisma.preventiva.update({
+        where: { id },
+        data: { situacao: anterior.situacao, lembreteEnviadoEm: anterior.lembreteEnviadoEm },
+      });
+      throw e;
+    }
+    return { data: dto(atual, dataSP(new Date())), message: 'Lembrete enviado' };
+  }
+
+  /** Cria o agendamento (W1-9) ligado à preventiva e passa para AGENDADA. */
+  async agendar(id: string, body: AgendarPreventiva, quem: Quem) {
+    const atual = await this.prisma.$transaction(async (tx) => {
+      const p = await travar(tx, id);
+      if (!(ABERTAS as readonly string[]).includes(p.situacao)) {
+        throw new BusinessRuleError('Só é possível agendar preventivas pendentes ou lembradas');
+      }
+      const ag = await tx.agendamento.create({
+        data: {
+          inicio: new Date(body.inicio),
+          duracaoMin: body.duracaoMin,
+          clienteId: p.clienteId,
+          veiculoId: p.veiculoId,
+          descricao: p.descricao,
+          createdBy: quem.id,
+        },
+      });
+      return tx.preventiva.update({
+        where: { id },
+        data: { situacao: 'AGENDADA', agendamentoId: ag.id, updatedBy: quem.id },
+        include: INCLUDE,
+      });
+    });
+    return { data: dto(atual, dataSP(new Date())), message: 'Preventiva agendada' };
+  }
+
+  async cancelar(id: string, quem: Quem) {
+    const atual = await this.prisma.$transaction(async (tx) => {
+      const p = await travar(tx, id);
+      if (!(VIVAS as readonly string[]).includes(p.situacao)) {
+        throw new BusinessRuleError('Esta preventiva não pode mais ser cancelada');
+      }
+      if (p.agendamentoId) {
+        await tx.agendamento.updateMany({
+          where: { id: p.agendamentoId, situacao: 'ABERTO' },
+          data: { situacao: 'CANCELADO', updatedBy: quem.id },
+        });
+      }
+      return tx.preventiva.update({ where: { id }, data: { situacao: 'CANCELADA', updatedBy: quem.id }, include: INCLUDE });
+    });
+    return { data: dto(atual, dataSP(new Date())), message: 'Preventiva cancelada' };
+  }
+
+  /** Passo 3 do job de CRM: lembra, uma única vez, as PENDENTES que chegaram na hora. */
+  async lembrarVencidas(tenantSchema: string, agora: Date) {
+    const config = await configCrm(this.prisma);
+    if (!config.lembreteRevisao) return 0;
+    const hoje = dataSP(agora);
+    const candidatas = await this.prisma.preventiva.findMany({
+      where: { deletedAt: null, situacao: 'PENDENTE', cliente: { deletedAt: null, ativo: true } },
+      include: INCLUDE,
+    });
+    let enviadas = 0;
+    for (const p of candidatas) {
+      if (!p.cliente.whatsapp) continue; // continua PENDENTE; a lista mostra "sem WhatsApp"
+      const alvo = { dataPrevista: dia(p.dataPrevista), kmPrevisto: p.kmPrevisto };
+      if (!deveLembrar(alvo, hoje, p.veiculo.km, config.diasAntecedenciaPreventiva, config.kmAntecedencia)) continue;
+      // Reivindica a linha antes de enfileirar: duas rodadas simultâneas não enviam duas vezes.
+      const { count } = await this.prisma.preventiva.updateMany({
+        where: { id: p.id, situacao: 'PENDENTE' },
+        data: { situacao: 'LEMBRADA', lembreteEnviadoEm: agora },
+      });
+      if (count === 0) continue;
+      try {
+        await enfileirarLembrete(p, config, tenantSchema);
+        enviadas++;
+      } catch {
+        await this.prisma.preventiva.update({ where: { id: p.id }, data: { situacao: 'PENDENTE', lembreteEnviadoEm: null } });
+      }
+    }
+    return enviadas;
+  }
+}

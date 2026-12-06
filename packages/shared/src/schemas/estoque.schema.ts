@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { LucroPadraoSchema } from './precificacao.schema.js';
+import { ValidadeKmSchema, ValidadeMesesSchema } from './preventiva.schema.js';
 
 /**
  * Teto (exclusivo) dos campos de dinheiro do produto e do custo da movimentação (E1 da W1-11; m1/m2 da
@@ -20,6 +21,9 @@ export const ProdutoSchema = z.object({
   lucroPadrao: LucroPadraoSchema,
   estoqueMinimo: z.number().min(0).default(0),
   localizacao: z.string().optional(),
+  // W1-10: validade para gerar a preventiva (nulo = sem preventiva).
+  validadeMeses: ValidadeMesesSchema,
+  validadeKm: ValidadeKmSchema,
 });
 
 export type ProdutoInput = z.input<typeof ProdutoSchema>;
