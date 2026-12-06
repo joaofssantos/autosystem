@@ -131,8 +131,7 @@ export function OsListPage() {
             setPage(0);
           }}
           sx={{ minWidth: 160 }}
-          inputProps={{ 'data-testid': 'os-filtro-tipo' }}
-          SelectProps={{ native: false, displayEmpty: true }}
+          SelectProps={{ native: false, displayEmpty: true, SelectDisplayProps: { 'data-testid': 'os-filtro-tipo' } as object }}
         >
           <MenuItem value="">Todos os tipos</MenuItem>
           <MenuItem value="sem-tipo">Sem tipo</MenuItem>
